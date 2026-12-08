@@ -1,6 +1,6 @@
 import { get, put, uid, settings, getMeta, setMeta } from './db.js';
 import { loadDict, lookup, shortMeaning } from './dict.js';
-import { TOKEN_RE, sentenceAt, countWords, esc } from './text.js';
+import { TOKEN_RE, sentenceAt, countWords, esc, chunkBreaks } from './text.js';
 import { wordMap, saveWord, markKnown, statusOf } from './words.js';
 import { addCard } from './srs.js';
 import { openPdf, renderPage } from './pdf.js';
@@ -11,9 +11,10 @@ let T = null; // timer state
 let tickH = null;
 
 function paraHtml(text, pi, wm, hlNew) {
-  let out = '', last = 0;
+  let out = '', last = 0; const br = chunkBreaks(text);
   for (const m of text.matchAll(TOKEN_RE)) {
     out += esc(text.slice(last, m.index));
+    if (br.has(m.index)) out += '<span class="sl" aria-hidden="true">/ </span>';
     const w = m[0]; const { key: k, st } = statusOf(wm, w);
     let c = 'w';
     if (st?.status === 'learning') c += ' l c' + (st.cls || 'B');
@@ -28,7 +29,7 @@ export async function renderReader(view, id) {
   const doc = await get('docs', id);
   if (!doc) { view.innerHTML = '<p class="pad">読み物が見つかりません。</p>'; return; }
   await loadDict();
-  const s = await settings(); const wm = await wordMap();
+  const s = await settings(); const wm = await wordMap(); const slashOn = await getMeta('slashOn', false);
   const saved = await getMeta('activeRead');
   T = saved && saved.docId === id ? { ...saved, running: false } : { docId: id, ms: 0, secMs: {}, start: null, unknown: [] };
   setTitle('', `<div class="timer"><span id="tclock">${fmtClock(T.ms)}</span><button class="btn sm" id="tgo">${T.ms ? '再開' : '開始'}</button><button class="btn sm ghost" id="tend">読了</button></div>`);
@@ -42,10 +43,12 @@ export async function renderReader(view, id) {
   view.innerHTML = `<article class="reader">
     <h2 class="dtitle">${esc(doc.title)}</h2>
     <div class="dmeta">${esc(doc.source || '')}${doc.url ? ` · <a href="${esc(doc.url)}" target="_blank" rel="noopener">元のページ</a>` : ''} · ${doc.wordCount}語${doc.pdf ? ' · <button class="link" id="pdfv">PDF原寸表示</button>' : doc.hasPdf ? ' · PDFは取り込んだ端末で表示できます' : ''}</div>
-    <div class="legend"><span class="w n">新出</span><span class="w l cA">A 医学</span><span class="w l cB">B 学術</span><span class="w l cC">C 構文</span><span class="w l cD">D 一般</span><span class="muted">語をタップで辞書</span></div>
-    <div id="rtext">${body}</div><div id="rpdf" hidden></div>
+    <div class="legend"><span class="w n">新出</span><span class="w l cA">A 医学</span><span class="w l cB">B 学術</span><span class="w l cC">C 構文</span><span class="w l cD">D 一般</span><span class="muted">語をタップで辞書</span><button class="chip ${slashOn ? 'on' : ''}" id="slt" aria-pressed="${slashOn}">／ 区切り表示</button></div>
+    <div id="rtext" class="${slashOn ? 'slashes' : ''}">${body}</div><div id="rpdf" hidden></div>
     <div class="pad center"><button class="btn" id="tend2">読み終えた</button></div>
   </article>`;
+  $('#slt').onclick = async (e) => { const on = !$('#rtext').classList.contains('slashes'); $('#rtext').classList.toggle('slashes', on); e.target.classList.toggle('on', on); e.target.setAttribute('aria-pressed', on); await setMeta('slashOn', on);
+    if (on && !(await getMeta('slashHint'))) { await setMeta('slashHint', 1); toast('前置詞・関係詞・接続詞などの前で機械的に区切った目安です', 4000); } };
   let phraseStart = null;
   $('#rtext').onclick = (e) => {
     const sp = e.target.closest('.w'); if (!sp) return;
@@ -81,6 +84,7 @@ export async function renderReader(view, id) {
       <div class="row wrap">
         ${isPhrase ? '' : `<button class="btn ghost" data-a="known">${w?.status === 'learning' ? '覚えた（既知にする）' : '知っている'}</button>`}
         <button class="btn ghost" data-a="ssay">文を読み上げ</button>
+        <button class="btn ghost" data-a="slash">文の区切り練習</button>
         ${isPhrase ? '' : '<button class="btn ghost" data-a="phrase">連語を選ぶ</button>'}
         <a class="btn ghost" target="_blank" rel="noopener" href="https://ejje.weblio.jp/content/${encodeURIComponent(isPhrase ? surface : key)}">Weblio</a>
         <a class="btn ghost" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent((isPhrase ? surface : key) + ' 意味 医学')}">検索</a>
@@ -89,6 +93,7 @@ export async function renderReader(view, id) {
       const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
       if (a === 'say') speak(surface, s.ttsRate);
       else if (a === 'ssay') speak(sent, s.ttsRate);
+      else if (a === 'slash') slashPractice(sent, id, s);
       else if (a === 'more') { $('.mean.full', sh).hidden = false; e.target.remove(); }
       else if (a === 'phrase') { closeSheet(); phraseStart = span; span.classList.add('ps'); toast('連語の最後の語をタップしてください'); }
       else if (a === 'known') {
@@ -160,6 +165,8 @@ function finish(doc, wm, s) {
     <p class="muted">読んだ部分（語数を1分あたり語数の計算に使います）</p>
     <div class="checks">${secs.map((x) => `<label><input type="checkbox" value="${esc(x)}" ${T.ms === 0 || doc.wordCount < 700 || T.secMs[x] ? 'checked' : ''}> ${esc(x)}（${wc(x)}語${T.secMs[x] ? '・' + fmtClock(T.secMs[x]) : ''}）</label>`).join('')}</div>
     <label class="fld"><span>理解度の自己評価 <b id="cv">50</b>%</span><input type="range" id="comp" min="0" max="100" step="5" value="50"></label>
+    <details id="gist"><summary>要点を書いて答え合わせする（任意・抄録向け）</summary>
+      <div class="stack">${[['g1', '目的（何を調べた？）'], ['g2', '対象（誰を？）'], ['g3', '介入と比較（何と何を比べた？）'], ['g4', '主要な結果']].map(([k, l]) => `<label class="fld">${l}<input id="${k}" placeholder="日本語で一言"></label>`).join('')}</div></details>
     <label class="chk"><input type="checkbox" id="mon"> 月末測定として記録する</label>
     <label class="chk"><input type="checkbox" id="ak" ${s.autoKnown ? 'checked' : ''}> タップしなかった新出語を既知にする</label>
     <div class="row end"><button class="btn ghost" data-a="n">戻る</button><button class="btn" data-a="y">記録する</button></div>`);
@@ -172,6 +179,8 @@ function finish(doc, wm, s) {
     const sess = { id: uid(), docId: doc.id, title: doc.title, start: T.start || Date.now() - T.ms, end: Date.now(), ms: T.ms, secMs: T.secMs,
       words, wpm: T.ms > 30000 ? Math.round(words / (T.ms / 60000)) : null, comp: +$('#comp', b).value,
       unknown: (T.unknown || []).length, coverage: doc.coverage, monthly: $('#mon', b).checked, kind: doc.kind };
+    const gist = ['g1', 'g2', 'g3', 'g4'].map((k) => $('#' + k, b).value.trim());
+    if (gist.some(Boolean)) sess.gist = { notes: gist };
     await put('sessions', sess);
     if ($('#ak', b).checked) {
       const keys = new Set($$('#rtext .w.n').filter((x) => chosen.includes(x.closest('.para').dataset.sec)).map((x) => x.dataset.k));
@@ -180,6 +189,50 @@ function finish(doc, wm, s) {
     }
     doc.reads = (doc.reads || 0) + 1; doc.lastRead = Date.now(); await put('docs', doc);
     await setMeta('activeRead', null); T = null; clearInterval(tickH);
-    closeModal(); location.hash = '#stats';
+    closeModal();
+    if (sess.gist) gistCheck(doc, sess); else location.hash = '#stats';
+  };
+}
+function gistCheck(doc, sess) {
+  const pick = (re) => doc.paras.filter((p) => re.test(p.sec) || re.test(p.label || '')).map((p) => p.text);
+  let ref = [...pick(/目的|背景|importance|objective/i).slice(0, 1), ...pick(/方法|design|participants|intervention/i).slice(0, 2), ...pick(/結果|結論|results|conclusion/i)];
+  if (!ref.length) ref = doc.paras.slice(-2).map((p) => p.text);
+  const L = ['目的', '対象', '介入と比較', '主要な結果'];
+  const b = modal(`<h3>要点の答え合わせ</h3>
+    <table class="tbl">${sess.gist.notes.map((n, i) => `<tr><th>${L[i]}</th><td>${n ? esc(n) : '<span class="muted">（未記入）</span>'}</td></tr>`).join('')}</table>
+    <p class="muted small">本文の該当部分</p><div class="gref">${ref.map((t) => `<p>${esc(t)}</p>`).join('')}</div>
+    <p>自分の要点は合っていましたか？</p>
+    <div class="grid3"><button class="btn r1" data-g="0">違った</button><button class="btn r2" data-g="1">一部</button><button class="btn r3" data-g="2">合っていた</button></div>`);
+  b.onclick = async (e) => {
+    const g = e.target.closest('[data-g]'); if (!g) return;
+    sess.gist.score = +g.dataset.g; await put('sessions', sess); closeModal(); location.hash = '#stats';
+  };
+}
+
+// slash-reading practice on one sentence
+export function slashPractice(sent, docId, s) {
+  const toks = [...sent.matchAll(TOKEN_RE)];
+  const ref = chunkBreaks(sent);
+  const html = toks.map((m, i) => (i ? `<button class="gap" data-i="${i}" aria-label="${i}語目の前で区切る">｜</button>` : '') + `<span class="tw">${esc(m[0])}${esc(sent.slice(m.index + m[0].length, toks[i + 1]?.index ?? sent.length).trim())}</span>`).join('');
+  const sh = sheet(`<h3>文の区切り練習</h3><p class="muted small">意味のまとまりの切れ目をタップして「／」を入れます。主語と動詞を見つけてから、前置詞・関係詞・接続詞の前で切るのが基本です。</p>
+    <div class="slp">${html}</div>
+    <div class="row wrap"><button class="btn" data-a="chk">答え合わせ</button><button class="btn ghost" data-a="say">🔊</button><button class="btn ghost" data-a="card">構文カードにする</button></div>
+    <div id="slr"></div>`);
+  sh.onclick = async (e) => {
+    const g = e.target.closest('.gap'); if (g && !sh.dataset.done) { g.classList.toggle('on'); return; }
+    const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+    if (a === 'say') speak(sent, s.ttsRate);
+    if (a === 'chk') {
+      sh.dataset.done = 1; let hit = 0, extra = 0, miss = 0;
+      $$('.gap', sh).forEach((x) => { const r = ref.has(toks[+x.dataset.i].index), u = x.classList.contains('on');
+        x.classList.add(r && u ? 'hit' : u ? 'ext' : r ? 'miss' : 'none'); if (r && u) hit++; else if (u) extra++; else if (r) miss++; });
+      $('#slr', sh).innerHTML = `<p>目安と一致 <b>${hit}</b>・目安にない区切り ${extra}・目安にあって入れなかった区切り ${miss}</p>
+        <p class="muted small"><span class="gap hit">｜</span>一致 <span class="gap ext">｜</span>自分だけ <span class="gap miss">｜</span>目安だけ。目安は機械的に作ったもので、正解ではありません。意味のまとまりで切れていれば十分です。</p>`;
+    }
+    if (a === 'card') {
+      const slashed = toks.map((m, i) => (i && $(`.gap[data-i="${i}"]`, sh)?.classList.contains('on') ? '/ ' : '') + m[0] + sent.slice(m.index + m[0].length, toks[i + 1]?.index ?? sent.length)).join('').replace(/\s+/g, ' ');
+      await addCard({ kind: 'sent', sent, note: slashed.includes('/') ? slashed : '', docId });
+      e.target.replaceWith(Object.assign(document.createElement('span'), { className: 'muted small', textContent: '構文カードに追加しました' }));
+    }
   };
 }

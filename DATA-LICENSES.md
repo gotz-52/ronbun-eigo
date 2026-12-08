@@ -64,4 +64,4 @@ NOTES  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 - EJDict-hand（パブリックドメイン／CC0）
 
 ## 文法問題・イディオム・会話・発音の教材、学術表現・日常会話フレーズ
-- 本アプリ用に作成したもの（src/grammar.js, src/idioms.js, src/speakdata.js, src/decks.js, src/phrases.js）。
+- 本アプリ用に作成したもの（src/grammar.js, src/idioms.js, src/speakdata.js, src/decks.js, src/phrases.js, src/medroots.js, src/erdata.js）。

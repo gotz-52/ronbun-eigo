@@ -141,3 +141,14 @@ mark{background:#f2a54166;color:inherit;border-radius:3px;padding:0 2px}
 .cmp{font-family:var(--serif);font-size:18px;line-height:1.7}.cmp .hit{color:var(--ok)}.cmp .miss{color:#b4432f;text-decoration:underline wavy;text-underline-offset:3px}
 @media (prefers-color-scheme:dark){.cmp .miss{color:#ff9b8a}}
 .ktag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:5px;background:var(--line);color:var(--ink);margin-right:2px}
+/* slash reading */
+.sl{display:none;color:var(--warm);font-weight:700;font-family:var(--sans)}
+#rtext.slashes .sl{display:inline}
+.legend .chip{min-height:30px;padding:3px 10px;font-size:12px}
+.slp{font-family:var(--serif);font-size:19px;line-height:2.1;margin:10px 0 14px}
+.tw{white-space:nowrap}
+.gap{background:none;border:0;color:var(--line);font:inherit;font-weight:700;padding:0 5px;min-width:22px;cursor:pointer;border-radius:5px}
+.gap.on{color:var(--warm);background:#d98a1f22}
+.gap.hit{color:var(--ok)}.gap.ext{color:var(--warm)}.gap.miss{color:#b4432f;background:#b4432f1a}.gap.none{color:transparent}
+.gref{max-height:38vh;overflow:auto;font-family:var(--serif);font-size:15px;border:1px solid var(--line);border-radius:9px;padding:4px 12px;margin-bottom:10px}
+.rpt{white-space:pre-wrap;font-size:12.5px;line-height:1.5;background:var(--paper);border:1px solid var(--line);border-radius:9px;padding:10px;max-height:50vh;overflow:auto;user-select:text}

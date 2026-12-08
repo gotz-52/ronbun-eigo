@@ -11,7 +11,7 @@ import { renderReview, leaveReview } from './review.js';
 import { renderTalk, leaveTalk } from './talk.js';
 import { renderStats, activity, streak } from './stats.js';
 import { clientId, signIn, signedIn, sync } from './sync.js';
-import { renderLearn, renderCourses, renderCourse, renderGrammar, renderGram, renderIdioms } from './learn.js';
+import { renderLearn, renderCourses, renderCourse, renderGrammar, renderGram, renderIdioms, renderPack, renderEr, renderDictation } from './learn.js';
 import { renderRoleplay, renderRp, renderPron, stopListening } from './speak.js';
 import { CATS, fetchArticle, fileToDoc } from './importers.js';
 import { $, $$, toast, setTitle, closeSheet, closeModal, confirmBox, download, fmtMin, fmtDate, fmtClock } from './ui.js';
@@ -247,7 +247,7 @@ async function route() {
   closeSheet(); closeModal();
   if (leave) { leave(); leave = null; }
   const h = location.hash.slice(1) || 'home';
-  const LEARN = ['learn', 'talk', 'words', 'courses', 'grammar', 'idioms', 'roleplay', 'pron'];
+  const LEARN = ['learn', 'talk', 'words', 'courses', 'grammar', 'idioms', 'roots', 'er', 'dict', 'roleplay', 'pron'];
   const tab = h.startsWith('read-') ? 'library' : h === 'quick' ? 'review' : h === 'settings' ? 'home' : LEARN.includes(h) || /^(course|gram|rp)-/.test(h) ? 'learn' : h;
   $$('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.t === tab));
   document.body.classList.toggle('reading', h.startsWith('read-'));
@@ -267,6 +267,9 @@ async function route() {
     else if (h === 'grammar') await renderGrammar(view);
     else if (h.startsWith('gram-')) await renderGram(view, h.slice(5));
     else if (h === 'idioms') await renderIdioms(view);
+    else if (h === 'roots') await renderPack(view, 'roots');
+    else if (h === 'er') { await renderEr(view); leave = stopListening; }
+    else if (h === 'dict') await renderDictation(view);
     else if (h === 'roleplay') await renderRoleplay(view);
     else if (h.startsWith('rp-')) { await renderRp(view, h.slice(3)); leave = stopListening; }
     else if (h === 'pron') { await renderPron(view); leave = stopListening; }

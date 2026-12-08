@@ -51,3 +51,27 @@ export function sentenceAt(text, pos) {
   return text.trim();
 }
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Mechanical chunk boundaries for slash reading (a rough guide, not a parser).
+// Returns a Set of token offsets (in `text`) before which a slash goes.
+const BRK_PREP = new Set(['in', 'on', 'at', 'for', 'with', 'without', 'from', 'by', 'during', 'after', 'before', 'among', 'between', 'within', 'into', 'through', 'over', 'under', 'versus', 'vs', 'across', 'despite', 'regarding', 'according', 'compared', 'including', 'following', 'until', 'since', 'than', 'via']);
+const BRK_CONJ = new Set(['which', 'who', 'whom', 'whose', 'where', 'when', 'that', 'whereas', 'while', 'although', 'though', 'because', 'if', 'whether', 'unless', 'but', 'so', 'as']);
+export function chunkBreaks(text) {
+  const out = new Set(); let since = 99, prevEnd = 0, prevTok = '';
+  for (const m of text.matchAll(TOKEN_RE)) {
+    const w = m[0].toLowerCase(); const gap = text.slice(prevEnd, m.index);
+    const afterPunct = /[,;:(]/.test(gap) || /[)]\s*$/.test(gap);
+    const sentStart = prevEnd === 0 || /[.!?]\s*$/.test(gap);
+    let brk = false;
+    if (!sentStart && since >= 2) {
+      if (afterPunct) brk = true;
+      else if (BRK_CONJ.has(w) && !(w === 'that' && /^(so|such|than|of|in|to|and|or)$/.test(prevTok))) brk = true;
+      else if (BRK_PREP.has(w) && since >= 3 && !/^(as|than|to|up|out|off|of|compared|according|due|prior|along|together|associated|consistent|related|based|treated|combined)$/.test(prevTok)) brk = true;
+      else if (w === 'to' && since >= 3 && /^(order|due|able|likely|unlikely|aimed|designed|used|needed|required)$/.test(prevTok)) brk = true;
+      else if (/^(and|or)$/.test(w) && since >= 5) brk = true;
+    }
+    if (brk) { out.add(m.index); since = 0; }
+    since++; prevEnd = m.index + m[0].length; prevTok = w;
+  }
+  return out;
+}

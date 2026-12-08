@@ -33,7 +33,7 @@ export function compare(target, heard) {
   const words = tn.filter(Boolean).length || 1;
   return { score: Math.round((hit.size / words) * 100), html: t.map((w, k) => `<span class="${hit.has(k) || !tn[k] ? 'hit' : 'miss'}">${esc(w)}</span>`).join(' ') };
 }
-async function check(target, out) {
+export async function check(target, out) {
   out.innerHTML = '<p class="muted">🎙 聞いています… 英語で言ってください</p>';
   try {
     const alts = await listen();

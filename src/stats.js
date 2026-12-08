@@ -60,7 +60,7 @@ export async function renderStats(view) {
     <div><b>${streak(days)}</b><span>日連続（週2日まで休み可）</span></div>
     <div><b>${fmtMin(todayMs)}</b><span>今日の学習</span></div>
     <div><b>${fmtMin(wk)}</b><span>直近7日</span></div>
-    <div><b>${cnt((w) => w.status === 'learning')}</b><span>学習中の語（A ${cnt((w) => w.status === 'learning' && w.cls === 'A')}・B ${cnt((w) => w.status === 'learning' && w.cls === 'B')}・C ${cnt((w) => w.status === 'learning' && w.cls === 'C')}）</span></div>
+    <div><b>${cnt((w) => w.status === 'learning')}</b><span>学習中の語（A ${cnt((w) => w.status === 'learning' && w.cls === 'A')}・B ${cnt((w) => w.status === 'learning' && w.cls === 'B')}・C ${cnt((w) => w.status === 'learning' && w.cls === 'C')}・D ${cnt((w) => w.status === 'learning' && w.cls === 'D')}）</span></div>
     <div><b>${cnt((w) => w.status === 'known')}</b><span>既知語</span></div>
   </section>
   <section class="pad"><h2>読む速さ（1分あたり語数）</h2>${line(wpm)}<p class="muted small">大きい点は月末測定。自分の過去の値と比べてください。</p></section>

@@ -2,6 +2,9 @@ import { get, settings } from './db.js';
 import { queue, preview, answer, Rating, fmtIvl } from './srs.js';
 import { wordMap, saveWord } from './words.js';
 import { $, esc, setTitle, speak, toast, fmtClock } from './ui.js';
+import { DECKS } from './decks.js';
+const DECKNAME = Object.fromEntries(DECKS.map((d) => [d.id, d.name]));
+const tagOf = (c) => DECKNAME[c.deck] || (c.kind === 'cloze' ? '穴埋め' : c.kind === 'sent' ? '構文' : c.kind === 'ja2en' ? '和→英' : c.wordKey ? '単語' : '学術表現');
 
 let H = null;
 export function leaveReview() { clearInterval(H); H = null; }
@@ -33,12 +36,12 @@ export async function renderReview(view, { minutes } = {}) {
   let { q, due, fresh } = await queue();
   const limitMs = minutes ? minutes * 60000 : 0;
   let elapsed = 0, done = 0, i = 0;
-  setTitle(minutes ? `${minutes}分モード` : '復習', `<span class="pill" id="rcount"></span>`);
+  setTitle(minutes ? `${minutes}分モード` : '復習', `<span class="pill" id="rcount"></span>${minutes ? '' : '<a class="btn sm ghost" style="color:var(--bandink);border-color:#ffffff55" href="#words">単語帳</a>'}`);
   clearInterval(H);
   if (limitMs) H = setInterval(() => { if (document.hidden) return; elapsed += 1000; const r = $('#rcount'); if (r) r.textContent = `残り ${fmtClock(Math.max(0, limitMs - elapsed))}`; if (elapsed >= limitMs) { clearInterval(H); H = null; } }, 1000);
   const upd = () => { if (!limitMs) $('#rcount').textContent = `残り ${q.length - i}`; };
   if (!q.length) {
-    view.innerHTML = `<div class="pad empty"><p class="big">今日の復習は終わりです</p><p class="muted">論文を読んで分からない語を保存すると、ここに出題されます。</p><a class="btn" href="#library">論文を読む</a></div>`;
+    view.innerHTML = `<div class="pad empty"><p class="big">今日の復習は終わりです</p><p class="muted">論文で保存した語や、単語帳で追加した単語・フレーズがここに出題されます。</p><div class="row wrap" style="justify-content:center"><a class="btn" href="#library">論文を読む</a><a class="btn ghost" href="#words">単語帳・教材</a></div></div>`;
     return;
   }
   view.innerHTML = `<div class="card" id="card"></div><div id="ctrl" class="ctrl"></div>`;
@@ -51,7 +54,7 @@ export async function renderReview(view, { minutes } = {}) {
     }
     upd();
     const c = q[i]; t0 = Date.now();
-    $('#card').innerHTML = `<div class="ctag">${{ cloze: '穴埋め', ja2en: '和→英', en2ja: '学術表現', sent: '構文' }[c.kind]}${c.fsrs.state === 0 ? '・新規' : ''}</div>${front(c)}`;
+    $('#card').innerHTML = `<div class="ctag">${esc(tagOf(c))}${c.fsrs.state === 0 ? '・新規' : ''}</div>${front(c)}`;
     $('#ctrl').innerHTML = `<button class="btn wide" id="flip">答えを見る</button>`;
     $('#flip').onclick = async () => {
       $('#card').insertAdjacentHTML('beforeend', `<hr>${back(c)}<button class="btn sm ghost" id="csay">🔊 読み上げ</button>`);

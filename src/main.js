@@ -5,6 +5,7 @@ import { coverage, markKnown, resetWordMap, wordMap } from './words.js';
 import { fetchAbstract, pastedToDoc } from './pubmed.js';
 import { queue, addCard, dayKey } from './srs.js';
 import { PHRASES } from './phrases.js';
+import { renderWordbook, addPhrasePack } from './wordbook.js';
 import { renderReader, leaveReader } from './reader.js';
 import { renderReview, leaveReview } from './review.js';
 import { renderTalk, leaveTalk } from './talk.js';
@@ -38,12 +39,14 @@ async function home() {
     <a class="btn big alt" href="#quick">5分モード<small>当直明け・忙しい日</small></a>
     ${adoc ? `<a class="btn big ghost" href="#read-${adoc.id}">続きを読む<small>${esc(adoc.title.slice(0, 40))}・${fmtClock(active.ms)}</small></a>` : ''}
     <a class="btn big ghost" href="#library">論文・抄録を読む</a>
+    <a class="btn big ghost" href="#words">単語帳・教材<small>一般単語・会話フレーズ・自分で追加</small></a>
   </section>
   ${total === 0 ? `<section class="pad note"><b>はじめに</b><ol>
     <li>「読む」でPMIDを入れて抄録を取り込むか、論文PDFを選びます。</li>
-    <li>時間を測りながら読み、分からない語をタップしてA（医学用語）・B（学術語）・C（構文）に分けて保存します。</li>
+    <li>時間を測りながら読み、分からない語をタップしてA（医学用語）・B（学術語）・C（構文）・D（一般語句）に分けて保存します。</li>
     <li>保存した語は文ごと「復習」に出ます。毎日数分ずつ解きます。</li>
-    <li>データはこの端末の中だけにあります。週1回<a href="#settings">設定</a>からバックアップを書き出してください。</li></ol>
+    <li>一般的な単語や会話フレーズは「単語帳・教材」から追加できます。</li>
+    <li>データは端末の中に保存されます。<a href="#settings">設定</a>でGoogleドライブ同期を使うか、週1回バックアップを書き出してください。</li></ol>
     <p><button class="btn ghost" id="seed">基本2000語を既知語に登録</button> <button class="btn ghost" id="pack">学術表現${PHRASES.length}個を復習に追加</button></p></section>` : ''}`;
   $('#seed') && ($('#seed').onclick = seedBasic);
   $('#pack') && ($('#pack').onclick = addPack);
@@ -54,8 +57,7 @@ async function seedBasic() {
   await setMeta('seeded', true); toast(`${n}語を既知語に登録しました`);
 }
 async function addPack() {
-  const cards = await all('cards'); const have = new Set(cards.filter((c) => c.kind === 'en2ja').map((c) => c.en));
-  let n = 0; for (const [en, ja, ex] of PHRASES) if (!have.has(en)) { await addCard({ kind: 'en2ja', en, ja, ex }); n++; }
+  const n = await addPhrasePack();
   toast(n ? `${n}個を追加しました（1日の新規上限ずつ出題）` : 'すでに追加済みです');
 }
 
@@ -190,7 +192,7 @@ async function route() {
   closeSheet(); closeModal();
   if (leave) { leave(); leave = null; }
   const h = location.hash.slice(1) || 'home';
-  const tab = h.startsWith('read-') ? 'library' : h === 'quick' ? 'review' : h === 'settings' ? 'home' : h;
+  const tab = h.startsWith('read-') ? 'library' : h === 'quick' || h === 'words' ? 'review' : h === 'settings' ? 'home' : h;
   $$('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.t === tab));
   document.body.classList.toggle('reading', h.startsWith('read-'));
   window.scrollTo(0, 0);
@@ -202,6 +204,7 @@ async function route() {
     else if (h === 'quick') { await renderReview(view, { minutes: 5 }); leave = leaveReview; }
     else if (h === 'talk') { await renderTalk(view); leave = leaveTalk; }
     else if (h === 'stats') await renderStats(view);
+    else if (h === 'words') await renderWordbook(view);
     else if (h === 'settings') await settingsView();
     else await home();
   } catch (err) {

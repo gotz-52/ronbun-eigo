@@ -6,7 +6,7 @@ import { addCard } from './srs.js';
 import { openPdf, renderPage } from './pdf.js';
 import { $, $$, sheet, closeSheet, modal, closeModal, toast, setTitle, speak, fmtClock, confirmBox } from './ui.js';
 
-const CLS = { A: '医学用語', B: '学術語', C: '構文' };
+import { CLS } from './wordbook.js';
 let T = null; // timer state
 let tickH = null;
 
@@ -42,7 +42,7 @@ export async function renderReader(view, id) {
   view.innerHTML = `<article class="reader">
     <h2 class="dtitle">${esc(doc.title)}</h2>
     <div class="dmeta">${esc(doc.source || '')} · ${doc.wordCount}語${doc.pdf ? ' · <button class="link" id="pdfv">PDF原寸表示</button>' : doc.hasPdf ? ' · PDFは取り込んだ端末で表示できます' : ''}</div>
-    <div class="legend"><span class="w n">新出</span><span class="w l cA">A 医学</span><span class="w l cB">B 学術</span><span class="w l cC">C 構文</span><span class="muted">語をタップで辞書</span></div>
+    <div class="legend"><span class="w n">新出</span><span class="w l cA">A 医学</span><span class="w l cB">B 学術</span><span class="w l cC">C 構文</span><span class="w l cD">D 一般</span><span class="muted">語をタップで辞書</span></div>
     <div id="rtext">${body}</div><div id="rpdf" hidden></div>
     <div class="pad center"><button class="btn" id="tend2">読み終えた</button></div>
   </article>`;
@@ -75,8 +75,8 @@ export async function renderReader(view, id) {
       <label class="fld">自分用の意味・メモ<input id="mymean" value="${esc(w?.meaning && w.custom ? w.meaning : '')}" placeholder="例：晶質液"></label>
       <p class="sent">${hl}</p>
       ${w?.status === 'learning' ? `<p class="saved">保存済み（${esc(w.cls)} ${CLS[w.cls] || ''}）</p>` : ''}
-      <div class="grid3">
-        <button class="btn cA" data-a="A">A 医学用語</button><button class="btn cB" data-a="B">B 学術語</button><button class="btn cC" data-a="C">C 構文</button>
+      <div class="grid4 cls">
+        <button class="btn cA" data-a="A">A<small>医学用語</small></button><button class="btn cB" data-a="B">B<small>学術語</small></button><button class="btn cC" data-a="C">C<small>構文</small></button><button class="btn cD" data-a="D">D<small>一般語句</small></button>
       </div>
       <div class="row wrap">
         ${isPhrase ? '' : `<button class="btn ghost" data-a="known">${w?.status === 'learning' ? '覚えた（既知にする）' : '知っている'}</button>`}
@@ -94,7 +94,7 @@ export async function renderReader(view, id) {
       else if (a === 'known') {
         if (w?.status === 'learning') { w.status = 'known'; await saveWord(w); } else await markKnown([key]);
         recolor(key); closeSheet(); toast('既知にしました');
-      } else if ('ABC'.includes(a)) {
+      } else if ('ABCD'.includes(a)) {
         const my = $('#mymean', sh).value.trim();
         const word = { ...(w || { key, addedAt: Date.now(), contexts: [] }), w: surface, status: 'learning', cls: a, phrase: isPhrase,
           meaning: my || w?.meaning || shortMeaning(meaning, 3), custom: !!my || !!w?.custom };

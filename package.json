@@ -1,0 +1,25 @@
+{
+  "name": "eigo",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "vite": "^5.4.21",
+    "vite-plugin-pwa": "^0.20.5"
+  },
+  "dependencies": {
+    "idb": "^8.0.4",
+    "pdfjs-dist": "^4.4.168",
+    "ts-fsrs": "^4.7.1"
+  },
+  "type": "module"
+}

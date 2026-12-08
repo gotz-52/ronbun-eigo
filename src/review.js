@@ -3,7 +3,8 @@ import { queue, preview, answer, Rating, fmtIvl } from './srs.js';
 import { wordMap, saveWord } from './words.js';
 import { $, esc, setTitle, speak, toast, fmtClock } from './ui.js';
 import { DECKS } from './decks.js';
-const DECKNAME = Object.fromEntries(DECKS.map((d) => [d.id, d.name]));
+const DECKNAME = { ...Object.fromEntries(DECKS.map((d) => [d.id, d.name])), academic: '学術表現', grammar: '文法', idioms: 'イディオム', roleplay: '会話',
+  'c-ngsl': '基礎語', 'c-tsl': 'TOEIC', 'c-bsl': 'ビジネス', 'c-nawl': '学術語', 'c-adv': '上級語彙' };
 const tagOf = (c) => DECKNAME[c.deck] || (c.kind === 'cloze' ? '穴埋め' : c.kind === 'sent' ? '構文' : c.kind === 'ja2en' ? '和→英' : c.wordKey ? '単語' : '学術表現');
 
 let H = null;
@@ -17,7 +18,8 @@ function blank(sent, ans) {
 function front(c) {
   if (c.kind === 'cloze') return `<p class="cue">空欄に入る語を思い出す</p><p class="csent">${blank(c.sent, c.answer)}</p>`;
   if (c.kind === 'ja2en') return `<p class="cue">英語で言うと？（声に出す）</p><p class="cja">${esc(c.ja)}</p>`;
-  if (c.kind === 'en2ja') return `<p class="cue">意味を思い出す</p><p class="cen">${esc(c.en)}</p>${c.ex ? `<p class="csent muted">${esc(c.ex)}</p>` : ''}`;
+  if (c.kind === 'en2ja') return `<p class="cue">意味を思い出す</p><p class="cen">${esc(c.en)}</p>${c.ipa ? `<p class="ipa">/${esc(c.ipa)}/</p>` : ''}${c.ex ? `<p class="csent muted">${esc(c.ex)}</p>` : ''}`;
+  if (c.kind === 'mcq') return `<p class="cue">空欄に入るものを選ぶ${c.topic ? `（${esc(c.topic)}）` : ''}</p><p class="csent">${esc(c.q).replace('___', '<span class="blank">　　　</span>')}</p><ol class="mcq">${c.choices.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`;
   return `<p class="cue">文の構造と意味をつかむ</p><p class="csent">${esc(c.sent)}</p>`;
 }
 function back(c) {
@@ -27,9 +29,10 @@ function back(c) {
   }
   if (c.kind === 'ja2en') return `<p class="cans big">${esc(c.en)}</p>`;
   if (c.kind === 'en2ja') return `<p class="cans"><b>${esc(c.ja)}</b></p>`;
+  if (c.kind === 'mcq') return `<p class="csent">${esc(c.q).replace('___', `<mark>${esc(c.choices[c.ans])}</mark>`)}</p><p class="cans">${esc(c.expl || '')}</p>`;
   return `<p class="cans">${c.note ? esc(c.note) : '<span class="muted">訳メモなし（ここに読み方を書き足せます）</span>'}</p><textarea id="cnote" rows="2" placeholder="主語・動詞・訳のメモ">${esc(c.note || '')}</textarea>`;
 }
-const sayText = (c) => (c.kind === 'cloze' || c.kind === 'sent' ? c.sent : c.kind === 'ja2en' ? c.en : c.ex || c.en);
+const sayText = (c) => (c.kind === 'cloze' || c.kind === 'sent' ? c.sent : c.kind === 'ja2en' ? c.en : c.kind === 'mcq' ? c.q.replace('___', c.choices[c.ans]) : c.ex || c.en);
 
 export async function renderReview(view, { minutes } = {}) {
   const s = await settings();
@@ -41,7 +44,7 @@ export async function renderReview(view, { minutes } = {}) {
   if (limitMs) H = setInterval(() => { if (document.hidden) return; elapsed += 1000; const r = $('#rcount'); if (r) r.textContent = `残り ${fmtClock(Math.max(0, limitMs - elapsed))}`; if (elapsed >= limitMs) { clearInterval(H); H = null; } }, 1000);
   const upd = () => { if (!limitMs) $('#rcount').textContent = `残り ${q.length - i}`; };
   if (!q.length) {
-    view.innerHTML = `<div class="pad empty"><p class="big">今日の復習は終わりです</p><p class="muted">論文で保存した語や、単語帳で追加した単語・フレーズがここに出題されます。</p><div class="row wrap" style="justify-content:center"><a class="btn" href="#library">論文を読む</a><a class="btn ghost" href="#words">単語帳・教材</a></div></div>`;
+    view.innerHTML = `<div class="pad empty"><p class="big">今日の復習は終わりです</p><p class="muted">読み物で保存した語や、「学ぶ」で追加した単語・文法・フレーズがここに出題されます。</p><div class="row wrap" style="justify-content:center"><a class="btn" href="#library">読む</a><a class="btn ghost" href="#learn">学ぶ</a></div></div>`;
     return;
   }
   view.innerHTML = `<div class="card" id="card"></div><div id="ctrl" class="ctrl"></div>`;

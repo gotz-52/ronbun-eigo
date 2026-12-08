@@ -16,7 +16,7 @@ export async function addPhrasePack() {
 }
 
 export async function renderWordbook(view) {
-  setTitle('単語帳', '<a class="btn sm ghost" style="color:var(--bandink);border-color:#ffffff55" href="#review">復習へ</a>');
+  setTitle('単語帳', '<a class="btn sm ghost topb" href="#review">復習へ</a><a class="btn sm ghost topb" href="#learn">‹ 学ぶ</a>');
   const s = await settings();
   const cards = await all('cards');
   const wm = await wordMap();

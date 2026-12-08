@@ -1,6 +1,6 @@
 # 論文で英語（PWA）
 
-医学論文を読みながら語彙を増やす個人用の英語学習アプリ。Android と PC のブラウザで動き、ホーム画面に追加して使う。
+医学論文・ニュース・映画の英語を読みながら語彙を増やし、文法・会話・発音も練習する個人用の英語学習アプリ。Android と PC のブラウザで動き、ホーム画面に追加して使う。
 
 ## 機能
 - 論文PDF・PubMed抄録（PMID/DOI）・貼り付けテキストの取り込み
@@ -11,6 +11,11 @@
 - FSRS による間隔反復（穴埋め・和→英・学術表現・構文）、5分モード
 - 言えなかった表現メモ、独り言の録音、シャドーイング（端末の音声合成）
 - 記録ダッシュボード、JSON バックアップと復元、Anki 用 CSV
+- 読み物の種類（論文・ニュース・記事・映画・その他）：記事URLの取り込み（直接取得、任意で r.jina.ai 経由）、Android の共有メニュー（Web Share Target）、字幕ファイル（.srt/.vtt）・テキストファイル
+- 「学ぶ」：単語コース（NGSL・TSL・BSL・NAWL・上級語彙、仕分けと4択）、文法20単元、イディオム132、会話ロールプレイ10場面、発音（ミニマルペア・音声認識チェック）
+- Google ドライブ同期（drive.appdata）
+
+データの出典とライセンスは DATA-LICENSES.md を参照。
 
 ## 開発
 ```
@@ -18,5 +23,5 @@ npm install
 npm run dev      # 開発サーバー
 npm run build    # dist/ に出力
 ```
-辞書データは `scripts/build-dict.py <EJDictのフォルダ> public` で再生成できる。
+辞書データは `scripts/build-dict.py <EJDictのフォルダ> public` で再生成できる。単語コースは `scripts/build-courses.py <word.listsのフォルダ> .` で再生成できる（pandas・pyreadr・openpyxl が必要）。
 データはすべて端末のブラウザ内（IndexedDB）に保存される。

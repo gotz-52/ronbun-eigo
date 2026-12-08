@@ -19,7 +19,8 @@ export const startOfDay = (t = Date.now()) => { const d = new Date(t); d.setHour
 export const dayKey = (t = Date.now()) => { const d = new Date(startOfDay(t)); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 // own cards (from papers / added by hand) first, then decks round-robin
-const pri = (c) => (c.deck || (c.kind === 'en2ja' && !c.wordKey) ? 1 : 0);
+// 0: saved while reading / added by hand, 1: chosen in learning modules, 2: bulk packs
+const pri = (c) => (c.ord != null || (c.kind === 'en2ja' && !c.wordKey && !c.deck) ? 2 : c.deck ? 1 : 0);
 export async function queue() {
   const s = await settings();
   const cards = (await all('cards')).filter((c) => !c.suspended);

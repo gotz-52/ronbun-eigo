@@ -11,6 +11,9 @@ import { renderReview, leaveReview } from './review.js';
 import { renderTalk, leaveTalk } from './talk.js';
 import { renderStats, activity, streak } from './stats.js';
 import { clientId, signIn, signedIn, sync } from './sync.js';
+import { renderLearn, renderCourses, renderCourse, renderGrammar, renderGram, renderIdioms } from './learn.js';
+import { renderRoleplay, renderRp, renderPron, stopListening } from './speak.js';
+import { CATS, fetchArticle, fileToDoc } from './importers.js';
 import { $, $$, toast, setTitle, closeSheet, closeModal, confirmBox, download, fmtMin, fmtDate, fmtClock } from './ui.js';
 
 const view = $('#view');
@@ -38,14 +41,14 @@ async function home() {
     <a class="btn big" href="#review">復習する</a>
     <a class="btn big alt" href="#quick">5分モード<small>当直明け・忙しい日</small></a>
     ${adoc ? `<a class="btn big ghost" href="#read-${adoc.id}">続きを読む<small>${esc(adoc.title.slice(0, 40))}・${fmtClock(active.ms)}</small></a>` : ''}
-    <a class="btn big ghost" href="#library">論文・抄録を読む</a>
-    <a class="btn big ghost" href="#words">単語帳・教材<small>一般単語・会話フレーズ・自分で追加</small></a>
+    <a class="btn big ghost" href="#library">読む<small>論文・ニュース・記事・映画の字幕</small></a>
+    <a class="btn big ghost" href="#learn">学ぶ<small>単語コース・文法・イディオム・会話・発音</small></a>
   </section>
   ${total === 0 ? `<section class="pad note"><b>はじめに</b><ol>
-    <li>「読む」でPMIDを入れて抄録を取り込むか、論文PDFを選びます。</li>
+    <li>「読む」で論文（PMID・PDF）、ニュースや記事（URL・貼り付け）、映画の字幕ファイルを取り込みます。</li>
     <li>時間を測りながら読み、分からない語をタップしてA（医学用語）・B（学術語）・C（構文）・D（一般語句）に分けて保存します。</li>
     <li>保存した語は文ごと「復習」に出ます。毎日数分ずつ解きます。</li>
-    <li>一般的な単語や会話フレーズは「単語帳・教材」から追加できます。</li>
+    <li>「学ぶ」では、TOEIC・英検1級レベルまでの単語コース、文法、イディオム、会話、発音を練習できます。</li>
     <li>データは端末の中に保存されます。<a href="#settings">設定</a>でGoogleドライブ同期を使うか、週1回バックアップを書き出してください。</li></ol>
     <p><button class="btn ghost" id="seed">基本2000語を既知語に登録</button> <button class="btn ghost" id="pack">学術表現${PHRASES.length}個を復習に追加</button></p></section>` : ''}`;
   $('#seed') && ($('#seed').onclick = seedBasic);
@@ -61,38 +64,80 @@ async function addPack() {
   toast(n ? `${n}個を追加しました（1日の新規上限ずつ出題）` : 'すでに追加済みです');
 }
 
+let libCat = 'all';
+let shared = null; // pending data from the share menu (Web Share Target)
+function takeShare() {
+  const p = new URLSearchParams(location.search);
+  if (!p.has('url') && !p.has('text') && !p.has('title')) return;
+  shared = { title: p.get('title') || '', text: p.get('text') || '', url: p.get('url') || '' };
+  history.replaceState(null, '', location.pathname + '#library');
+}
 async function library() {
   setTitle('読む');
   await loadDict();
-  const docs = (await all('docs')).sort((a, b) => (b.lastRead || b.createdAt) - (a.lastRead || a.createdAt));
+  const all0 = (await all('docs')).sort((a, b) => (b.lastRead || b.createdAt) - (a.lastRead || a.createdAt));
+  const catOf = (d) => d.cat || 'paper';
+  const docs = libCat === 'all' ? all0 : all0.filter((d) => catOf(d) === libCat);
   const sessions = await all('sessions');
   const covs = await Promise.all(docs.map((d) => coverage(d.paras)));
+  const lastCat = await getMeta('lastCat', 'paper'); const useReader = await getMeta('useReader', false);
+  const counts = all0.reduce((m, d) => ((m[catOf(d)] = (m[catOf(d)] || 0) + 1), m), {});
   view.innerHTML = `
   <section class="pad">
     <h2>取り込む</h2>
-    <form id="pm" class="row"><input id="pmid" inputmode="text" placeholder="PMID または DOI" required><button class="btn">抄録を取得</button></form>
-    <label class="btn ghost file">論文PDFを選ぶ<input type="file" id="pdf" accept="application/pdf" hidden></label>
-    <details><summary>英文を貼り付ける</summary><form id="pt" class="stack"><input id="ptt" placeholder="題名（任意）"><textarea id="ptx" rows="6" placeholder="抄録や本文を貼り付け。空行で段落を分けます" required></textarea><button class="btn">取り込む</button></form></details>
-    <p id="imsg" class="muted small"></p>
+    <label class="fld">取り込む読み物の種類<select id="cat">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${k === lastCat ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    <div class="stack" style="margin-top:10px">
+    <form id="pm" class="row"><input id="pmid" inputmode="text" placeholder="PMID または DOI（論文）" required><button class="btn">抄録を取得</button></form>
+    <form id="uf" class="row"><input id="url" type="url" inputmode="url" placeholder="記事のURL（ニュース・ブログなど）" required><button class="btn">記事を取得</button></form>
+    <label class="chk small"><input type="checkbox" id="rdr" ${useReader ? 'checked' : ''}> 直接読めないサイトは読み取りサービス（r.jina.ai）を使う</label>
+    <p class="muted small" style="margin:0">オンにすると、そのURLが外部サービスに送られます。有料記事やログインが必要なページは取り込めません。</p>
+    </div>
+    <label class="btn ghost file">PDFを選ぶ<small>論文・資料など</small><input type="file" id="pdf" accept="application/pdf" hidden></label>
+    <label class="btn ghost file">字幕・テキストファイルを選ぶ<small>映画・ドラマの字幕（.srt .vtt）、.txt</small><input type="file" id="tf" accept=".srt,.vtt,.txt,text/plain,text/vtt" hidden></label>
+    <details id="ptd"><summary>英文を貼り付ける（記事・SNS・歌詞・映画のセリフなど）</summary><form id="pt" class="stack"><input id="ptt" placeholder="題名（任意）"><textarea id="ptx" rows="6" placeholder="本文を貼り付け。空行で段落を分けます" required></textarea><button class="btn">取り込む</button></form></details>
+    <p class="muted small">スマホでは、ブラウザやニュースアプリの「共有」から「論文で英語」を選ぶと、このページに送られます（ホーム画面に追加したアプリのみ）。</p>
+    <p id="imsg" class="muted small" role="status"></p>
   </section>
   <section class="pad">
-    <h2>論文一覧</h2>
+    <h2>読み物一覧</h2>
+    <div class="chips" id="catf"><button class="chip ${libCat === 'all' ? 'on' : ''}" data-c="all">すべて ${all0.length}</button>${Object.entries(CATS).filter(([k]) => counts[k]).map(([k, v]) => `<button class="chip ${libCat === k ? 'on' : ''}" data-c="${k}">${v} ${counts[k]}</button>`).join('')}</div>
     <ul class="list docs">${docs.map((d, i) => {
       const ss = sessions.filter((s) => s.docId === d.id).sort((a, b) => b.end - a.end);
       const c = covs[i]; const lvl = c.known >= 0.95 ? 'ok' : c.known >= 0.85 ? 'mid' : 'hard';
       return `<li data-id="${d.id}"><a class="grow" href="#read-${d.id}"><div class="dt">${esc(d.title)}</div>
-        <div class="muted small">${esc(d.source || '')} · ${d.wordCount}語 · 新出${c.newTypes}語${ss[0] ? ` · 前回${ss[0].wpm ?? '–'}語/分` : ''}</div></a>
+        <div class="muted small"><span class="ktag">${CATS[catOf(d)]}</span> ${esc(d.source || '')} · ${d.wordCount}語 · 新出${c.newTypes}語${ss[0] ? ` · 前回${ss[0].wpm ?? '–'}語/分` : ''}</div></a>
         <span class="cov ${lvl}" title="既知語カバー率">${pct(c.known)}</span><button class="x" data-a="del" aria-label="削除">×</button></li>`;
     }).join('') || '<li class="muted">まだありません</li>'}</ul>
     <p class="muted small">右の数字は既知語カバー率です。95%以上は辞書なしで読みやすく、85%未満は負荷が高めです（目安）。</p>
   </section>`;
   const msg = (t) => ($('#imsg').textContent = t);
+  const cat = () => $('#cat').value;
+  $('#cat').onchange = () => setMeta('lastCat', cat());
+  $('#rdr').onchange = (e) => setMeta('useReader', e.target.checked);
+  $('#catf').onclick = (e) => { const b = e.target.closest('[data-c]'); if (b) { libCat = b.dataset.c; library(); } };
   $('#pm').onsubmit = async (e) => {
     e.preventDefault(); msg('PubMedから取得中…');
-    try { const r = await fetchAbstract($('#pmid').value); await saveDoc({ ...r, kind: 'abstract' }); }
+    try { const r = await fetchAbstract($('#pmid').value); await saveDoc({ ...r, kind: 'abstract', cat: 'paper' }); }
     catch (err) { msg(`取得できませんでした：${err.message || err}。オフラインの場合は「英文を貼り付ける」を使ってください。`); }
   };
-  $('#pt').onsubmit = async (e) => { e.preventDefault(); await saveDoc({ ...pastedToDoc($('#ptt').value.trim(), $('#ptx').value), kind: 'text' }); };
+  const getUrl = async (url) => {
+    msg('記事を取得中…');
+    try {
+      const r = await fetchArticle(url, { useReader: $('#rdr').checked });
+      if (countWords(r.paras) < 30) throw new Error('本文が短すぎるか、取り出せませんでした。本文をコピーして貼り付けてください');
+      const c0 = cat(); await saveDoc({ ...r, source: new URL(url).hostname.replace(/^www\./, ''), url, kind: 'web', cat: c0 === 'paper' ? 'news' : c0 });
+    } catch (err) { msg(`${err.message || err}`); }
+  };
+  $('#uf').onsubmit = (e) => { e.preventDefault(); getUrl($('#url').value.trim()); };
+  $('#pt').onsubmit = async (e) => { e.preventDefault(); await saveDoc({ ...pastedToDoc($('#ptt').value.trim(), $('#ptx').value), ...($('#ptx').dataset.url ? { url: $('#ptx').dataset.url } : {}), kind: 'text', cat: cat() }); };
+  $('#tf').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const d = fileToDoc(f.name, await f.text());
+      if (countWords(d.paras) < 10) throw new Error('英文を取り出せませんでした');
+      await saveDoc({ ...d, kind: 'file', cat: d.cat === 'movie' ? 'movie' : cat() });
+    } catch (err) { msg(`${err.message || err}`); }
+  };
   $('#pdf').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     msg('PDFから文字を取り出しています…');
@@ -100,7 +145,7 @@ async function library() {
       const { extractPdf } = await import('./pdf.js');
       const r = await extractPdf(f, (p, n) => msg(`PDFを解析中… ${p}/${n}ページ`));
       if (countWords(r.paras) < 50) throw new Error('文字を取り出せませんでした（スキャン画像のPDFの可能性があります）');
-      await saveDoc({ title: r.title || f.name.replace(/\.pdf$/i, ''), source: `PDF · ${r.numPages}ページ`, paras: r.paras, pdf: f, kind: 'pdf' });
+      await saveDoc({ title: r.title || f.name.replace(/\.pdf$/i, ''), source: `PDF · ${r.numPages}ページ`, paras: r.paras, pdf: f, kind: 'pdf', cat: cat() });
     } catch (err) { msg(`${err.message || err}`); }
   };
   $('.docs').onclick = async (e) => {
@@ -108,6 +153,16 @@ async function library() {
     const li = e.target.closest('li'); const d = docs.find((x) => x.id === li.dataset.id);
     if (await confirmBox(`「${d.title.slice(0, 40)}」を削除しますか（保存した語は残ります）`, '削除')) { await del('docs', d.id); library(); }
   };
+  if (shared) {
+    const sh = shared; shared = null;
+    const url = sh.url || (sh.text.match(/https?:\/\/\S+/) || [])[0] || '';
+    const body = sh.text.replace(/https?:\/\/\S+/g, '').trim();
+    if (countWords([{ text: body }]) >= 25) {
+      $('#ptd').open = true; $('#ptt').value = sh.title; $('#ptx').value = body; if (url) $('#ptx').dataset.url = url;
+      msg('共有された英文を下に入れました。種類を選んで「取り込む」を押してください。'); $('#ptd').scrollIntoView({ block: 'center' });
+    } else if (url) { $('#url').value = url; if ($('#cat').value === 'paper') $('#cat').value = 'news'; getUrl(url); }
+    else msg('共有された内容から英文やURLを見つけられませんでした');
+  }
 }
 async function saveDoc(d) {
   const doc = { id: uid(), createdAt: Date.now(), ...d, wordCount: countWords(d.paras) };
@@ -145,7 +200,7 @@ async function settingsView() {
     <div class="row wrap"><button class="btn" id="exp">バックアップを書き出す</button><label class="btn ghost file">復元する<input type="file" id="imp" accept="application/json" hidden></label></div>
     <button class="btn ghost" id="anki">Anki用CSVを書き出す</button>
     ${persisted ? '' : '<button class="btn ghost" id="pers">保存領域の保護を申請する</button>'}
-    <p class="muted small">録音はバックアップに含まれません。辞書データ：EJDict（パブリックドメイン）。</p>
+    <p class="muted small">録音はバックアップに含まれません。辞書データ：EJDict（パブリックドメイン）。<a href="DATA-LICENSES.txt" target="_blank" rel="noopener">データの出典とライセンス</a></p>
   </section>`;
   const save = async () => setMeta('settings', { newPerDay: +$('#npd').value, retention: +$('#ret').value, ttsRate: +$('#tts').value, hlNew: $('#hln').checked, autoKnown: $('#ak').checked });
   $('#gcid').onchange = async (e) => { await setMeta('gClientId', e.target.value.trim()); toast('クライアントIDを保存しました'); };
@@ -167,7 +222,7 @@ async function settingsView() {
     const cards = await all('cards');
     const q = (x) => `"${String(x ?? '').replace(/"/g, '""')}"`;
     const rows = cards.map((c) => c.kind === 'cloze' ? [c.sent.replace(new RegExp(c.answer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), '_____'), `${c.answer} ${c.meaning || ''}`]
-      : c.kind === 'ja2en' ? [c.ja, c.en] : c.kind === 'en2ja' ? [c.en, `${c.ja}<br>${c.ex || ''}`] : [c.sent, c.note || '']);
+      : c.kind === 'ja2en' ? [c.ja, c.en] : c.kind === 'en2ja' ? [c.en, `${c.ja}<br>${c.ex || ''}`] : c.kind === 'mcq' ? [`${c.q}<br>${c.choices.join(' / ')}`, `${c.choices[c.ans]}<br>${c.expl || ''}`] : [c.sent, c.note || '']);
     download(`eigo-anki-${dayKey()}.csv`, '﻿' + rows.map((r) => r.map(q).join(',')).join('\n'), 'text/csv');
   };
   $('#pers') && ($('#pers').onclick = async () => { const ok = await navigator.storage?.persist?.(); toast(ok ? '保護が有効になりました' : 'ブラウザに許可されませんでした。ホーム画面に追加すると許可されやすくなります'); settingsView(); });
@@ -192,7 +247,8 @@ async function route() {
   closeSheet(); closeModal();
   if (leave) { leave(); leave = null; }
   const h = location.hash.slice(1) || 'home';
-  const tab = h.startsWith('read-') ? 'library' : h === 'quick' || h === 'words' ? 'review' : h === 'settings' ? 'home' : h;
+  const LEARN = ['learn', 'talk', 'words', 'courses', 'grammar', 'idioms', 'roleplay', 'pron'];
+  const tab = h.startsWith('read-') ? 'library' : h === 'quick' ? 'review' : h === 'settings' ? 'home' : LEARN.includes(h) || /^(course|gram|rp)-/.test(h) ? 'learn' : h;
   $$('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.t === tab));
   document.body.classList.toggle('reading', h.startsWith('read-'));
   window.scrollTo(0, 0);
@@ -205,6 +261,15 @@ async function route() {
     else if (h === 'talk') { await renderTalk(view); leave = leaveTalk; }
     else if (h === 'stats') await renderStats(view);
     else if (h === 'words') await renderWordbook(view);
+    else if (h === 'learn') await renderLearn(view);
+    else if (h === 'courses') await renderCourses(view);
+    else if (h.startsWith('course-')) await renderCourse(view, h.slice(7));
+    else if (h === 'grammar') await renderGrammar(view);
+    else if (h.startsWith('gram-')) await renderGram(view, h.slice(5));
+    else if (h === 'idioms') await renderIdioms(view);
+    else if (h === 'roleplay') await renderRoleplay(view);
+    else if (h.startsWith('rp-')) { await renderRp(view, h.slice(3)); leave = stopListening; }
+    else if (h === 'pron') { await renderPron(view); leave = stopListening; }
     else if (h === 'settings') await settingsView();
     else await home();
   } catch (err) {
@@ -216,5 +281,6 @@ window.addEventListener('hashchange', route);
 $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeSheet(); closeModal(); } });
 document.addEventListener('click', (e) => { const s = $('#sheet'); if (!s.hidden && !s.contains(e.target) && !e.target.closest('.w')) closeSheet(); }, true);
+takeShare();
 loadDict();
 route();

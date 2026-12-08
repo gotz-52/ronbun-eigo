@@ -9,7 +9,7 @@ const TOPICS = ['今日の当直で一番大変だったこと', '週末にし�
 
 export async function renderTalk(view) {
   const s = await settings();
-  setTitle('会話');
+  setTitle('独り言・メモ', '<a class="btn sm ghost topb" href="#learn">‹ 学ぶ</a>');
   const memos = (await all('talk')).sort((a, b) => b.createdAt - a.createdAt);
   const recs = (await all('recs')).sort((a, b) => b.createdAt - a.createdAt);
   const cards = await all('cards');

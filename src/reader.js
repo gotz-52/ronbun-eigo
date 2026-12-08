@@ -26,7 +26,7 @@ function paraHtml(text, pi, wm, hlNew) {
 
 export async function renderReader(view, id) {
   const doc = await get('docs', id);
-  if (!doc) { view.innerHTML = '<p class="pad">論文が見つかりません。</p>'; return; }
+  if (!doc) { view.innerHTML = '<p class="pad">読み物が見つかりません。</p>'; return; }
   await loadDict();
   const s = await settings(); const wm = await wordMap();
   const saved = await getMeta('activeRead');
@@ -41,7 +41,7 @@ export async function renderReader(view, id) {
   }).join('');
   view.innerHTML = `<article class="reader">
     <h2 class="dtitle">${esc(doc.title)}</h2>
-    <div class="dmeta">${esc(doc.source || '')} · ${doc.wordCount}語${doc.pdf ? ' · <button class="link" id="pdfv">PDF原寸表示</button>' : doc.hasPdf ? ' · PDFは取り込んだ端末で表示できます' : ''}</div>
+    <div class="dmeta">${esc(doc.source || '')}${doc.url ? ` · <a href="${esc(doc.url)}" target="_blank" rel="noopener">元のページ</a>` : ''} · ${doc.wordCount}語${doc.pdf ? ' · <button class="link" id="pdfv">PDF原寸表示</button>' : doc.hasPdf ? ' · PDFは取り込んだ端末で表示できます' : ''}</div>
     <div class="legend"><span class="w n">新出</span><span class="w l cA">A 医学</span><span class="w l cB">B 学術</span><span class="w l cC">C 構文</span><span class="w l cD">D 一般</span><span class="muted">語をタップで辞書</span></div>
     <div id="rtext">${body}</div><div id="rpdf" hidden></div>
     <div class="pad center"><button class="btn" id="tend2">読み終えた</button></div>

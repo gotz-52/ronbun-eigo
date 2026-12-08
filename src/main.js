@@ -9,13 +9,16 @@ import { renderReader, leaveReader } from './reader.js';
 import { renderReview, leaveReview } from './review.js';
 import { renderTalk, leaveTalk } from './talk.js';
 import { renderStats, activity, streak } from './stats.js';
+import { clientId, signIn, signedIn, sync } from './sync.js';
 import { $, $$, toast, setTitle, closeSheet, closeModal, confirmBox, download, fmtMin, fmtDate, fmtClock } from './ui.js';
 
 const view = $('#view');
 const pct = (x) => `${Math.round(x * 100)}%`;
 
 async function home() {
-  setTitle('論文で英語', '<a class="icon-btn" href="#settings" aria-label="設定">⚙</a>');
+  const cid = await clientId();
+  setTitle('論文で英語', `${cid ? '<button class="icon-btn" id="syncb" aria-label="同期">⟳</button>' : ''}<a class="icon-btn" href="#settings" aria-label="設定">⚙</a>`);
+  $('#syncb') && ($('#syncb').onclick = () => doSync(true));
   const { due, fresh, total } = await queue();
   const { days } = await activity();
   const active = await getMeta('activeRead');
@@ -116,6 +119,7 @@ async function settingsView() {
   const s = await settings();
   let persisted = false; try { persisted = await navigator.storage?.persisted?.(); } catch {}
   const lastBackup = await getMeta('lastBackup', 0);
+  const lastSync = await getMeta('lastSync', 0); const cid = await clientId();
   view.innerHTML = `
   <section class="pad stack">
     <h2>復習</h2>
@@ -127,6 +131,12 @@ async function settingsView() {
     <div class="row wrap"><button class="btn ghost" id="seed2">基本2000語を既知語に登録</button><button class="btn ghost" id="pack2">学術表現を復習に追加</button></div>
   </section>
   <section class="pad stack">
+    <h2>同期（Googleドライブ）</h2>
+    <p class="muted">スマホとPCで同じデータを使えます。自分のGoogleドライブの、このアプリ専用の非公開領域に保存します。論文PDFと録音は同期しません。前回の同期：${lastSync ? fmtDate(lastSync) + ' ' + new Date(lastSync).toTimeString().slice(0, 5) : 'なし'}</p>
+    <label class="fld">GoogleのクライアントID<input id="gcid" value="${esc(cid)}" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off"></label>
+    <button class="btn" id="syncs">今すぐ同期する</button>
+  </section>
+  <section class="pad stack">
     <h2>バックアップ</h2>
     <p class="muted">データはこの端末のブラウザ内だけに保存されています。前回の書き出し：${lastBackup ? fmtDate(lastBackup) : 'なし'}。保存領域の保護：${persisted ? '有効' : '未設定'}</p>
     <label class="chk"><input type="checkbox" id="wpdf"> PDFも含める（ファイルが大きくなります）</label>
@@ -136,7 +146,9 @@ async function settingsView() {
     <p class="muted small">録音はバックアップに含まれません。辞書データ：EJDict（パブリックドメイン）。</p>
   </section>`;
   const save = async () => setMeta('settings', { newPerDay: +$('#npd').value, retention: +$('#ret').value, ttsRate: +$('#tts').value, hlNew: $('#hln').checked, autoKnown: $('#ak').checked });
-  $$('#view input, #view select').forEach((el) => el.id !== 'imp' && el.id !== 'wpdf' && (el.onchange = () => save().then(() => toast('保存しました'))));
+  $('#gcid').onchange = async (e) => { await setMeta('gClientId', e.target.value.trim()); toast('クライアントIDを保存しました'); };
+  $('#syncs').onclick = async () => { await setMeta('gClientId', $('#gcid').value.trim()); await doSync(true); };
+  $$('#view input, #view select').forEach((el) => !['imp', 'wpdf', 'gcid'].includes(el.id) && (el.onchange = () => save().then(() => toast('保存しました'))));
   $('#seed2').onclick = seedBasic; $('#pack2').onclick = addPack;
   $('#exp').onclick = async () => {
     const data = await exportAll({ withPdf: $('#wpdf').checked });
@@ -158,6 +170,20 @@ async function settingsView() {
   };
   $('#pers') && ($('#pers').onclick = async () => { const ok = await navigator.storage?.persist?.(); toast(ok ? '保護が有効になりました' : 'ブラウザに許可されませんでした。ホーム画面に追加すると許可されやすくなります'); settingsView(); });
 }
+
+let syncing = false;
+async function doSync(interactive) {
+  if (syncing) return; syncing = true;
+  try {
+    if (!signedIn()) { if (!interactive) return; await signIn(); }
+    if (interactive) toast('同期中…', 8000);
+    const r = await sync();
+    if (interactive || r.pulled) toast(r.pulled ? `同期しました（${r.pulled}件を取り込み）` : '同期しました');
+    if (r.pulled && !location.hash.startsWith('#read-') && location.hash !== '#review' && location.hash !== '#quick') route();
+  } catch (err) { if (interactive) toast(err.message || String(err), 5000); console.warn(err); }
+  finally { syncing = false; }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && signedIn()) doSync(false); });
 
 let leave = null;
 async function route() {

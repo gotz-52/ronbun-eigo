@@ -41,7 +41,7 @@ export async function renderReader(view, id) {
   }).join('');
   view.innerHTML = `<article class="reader">
     <h2 class="dtitle">${esc(doc.title)}</h2>
-    <div class="dmeta">${esc(doc.source || '')} · ${doc.wordCount}語${doc.pdf ? ' · <button class="link" id="pdfv">PDF原寸表示</button>' : ''}</div>
+    <div class="dmeta">${esc(doc.source || '')} · ${doc.wordCount}語${doc.pdf ? ' · <button class="link" id="pdfv">PDF原寸表示</button>' : doc.hasPdf ? ' · PDFは取り込んだ端末で表示できます' : ''}</div>
     <div class="legend"><span class="w n">新出</span><span class="w l cA">A 医学</span><span class="w l cB">B 学術</span><span class="w l cC">C 構文</span><span class="muted">語をタップで辞書</span></div>
     <div id="rtext">${body}</div><div id="rpdf" hidden></div>
     <div class="pad center"><button class="btn" id="tend2">読み終えた</button></div>

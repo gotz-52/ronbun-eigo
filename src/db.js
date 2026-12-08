@@ -23,17 +23,23 @@ export function db() {
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 export async function all(store) { return (await db()).getAll(store); }
 export async function get(store, key) { return (await db()).get(store, key); }
-export async function put(store, val, key) { return (await db()).put(store, val, key); }
-export async function del(store, key) { return (await db()).delete(store, key); }
+// every synced record carries u = last modified time; deletions leave a tombstone
+export const SYNCED = ['docs', 'words', 'cards', 'talk', 'sessions', 'revlog'];
+const stamp = (store, val) => { if (SYNCED.includes(store) && val && typeof val === 'object') val.u = Date.now(); return val; };
+export async function put(store, val, key) { return (await db()).put(store, stamp(store, val), key); }
+export async function del(store, key) {
+  const d = await db(); await d.delete(store, key);
+  if (SYNCED.includes(store)) { const t = (await d.get('meta', 'tombs')) || {}; t[`${store}/${key}`] = Date.now(); await d.put('meta', t, 'tombs'); }
+}
 export async function getMeta(k, def) { const v = await get('meta', k); return v === undefined ? def : v; }
-export async function setMeta(k, v) { return put('meta', v, k); }
+export async function setMeta(k, v) { if (k === 'settings') await put('meta', Date.now(), 'settingsU'); return put('meta', v, k); }
 
 export const DEFAULTS = { newPerDay: 15, retention: 0.9, ttsRate: 0.9, hlNew: true, autoKnown: true };
 export async function settings() { return { ...DEFAULTS, ...(await getMeta('settings', {})) }; }
 
 export async function putMany(store, vals) {
   const tx = (await db()).transaction(store, 'readwrite');
-  for (const v of vals) tx.store.put(v);
+  for (const v of vals) tx.store.put(stamp(store, v));
   await tx.done;
 }
 

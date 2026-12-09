@@ -11,6 +11,7 @@ import { renderReview, leaveReview } from './review.js';
 import { renderTalk, leaveTalk } from './talk.js';
 import { renderStats, activity, streak } from './stats.js';
 import { clientId, signIn, signedIn, sync } from './sync.js';
+import { menuGrid, buildPlan, markVisit } from './menu.js';
 import { renderLearn, renderCourses, renderCourse, renderGrammar, renderGram, renderIdioms, renderPack, renderEr, renderDictation } from './learn.js';
 import { renderRoleplay, renderRp, renderPron, stopListening } from './speak.js';
 import { CATS, fetchArticle, fileToDoc } from './importers.js';
@@ -35,28 +36,39 @@ async function home() {
   const needBackup = total2 > 20 && Date.now() - lastBackup > 7 * 86400000;
   const lastMeasure = Math.max(0, ...(await all('sessions')).filter((x) => x.monthly).map((x) => x.end), ...(await all('notes')).filter((n) => n.type === 'vtest').map((n) => n.at));
   const needMeasure = total2 > 30 && Date.now() - lastMeasure > 28 * 86400000;
+  const mins = await getMeta('homeMins', 15);
+  const po = await getMeta('planOffset', {}); let offset = po.day === dayKey() ? po.n : 0;
   view.innerHTML = `
-  <section class="hero">
-    <div class="today"><b>${due + fresh}</b><span>今日の復習（期日 ${due}・新規 ${fresh}）</span></div>
+  <section class="hero hero2">
     <div class="today"><b>${streak(days)}</b><span>日連続</span></div>
     <div class="today"><b>${fmtMin(days.get(dayKey()) || 0)}</b><span>今日の学習</span></div>
+    <div class="today"><b>${due + fresh}</b><span>復習（期日${due}・新規${fresh}）</span></div>
   </section>
-  ${needMeasure ? `<div class="note">前回の実力測定から4週間以上たっています。<a href="#measure">実力測定</a>で語彙と読解を測りましょう。</div>` : ''}
+  <section class="pad plan">
+    <div class="planh"><h2>今日のメニュー</h2><div class="seg mins" role="radiogroup" aria-label="使える時間">${[5, 15, 30].map((m) => `<label><input type="radio" name="mins" value="${m}" ${m === mins ? 'checked' : ''}><span>${m}分</span></label>`).join('')}</div></div>
+    <ol class="steps" id="steps"></ol>
+    <a class="btn big wide" id="go" href="#review">すぐ始める</a>
+  </section>
   ${needBackup ? `<div class="note warn">前回のバックアップから7日以上たっています。<a href="#settings">設定</a>から書き出してください。</div>` : ''}
-  <section class="pad actions">
-    <a class="btn big" href="#review">復習する</a>
-    <a class="btn big alt" href="#quick">5分モード<small>当直明け・忙しい日</small></a>
-    ${adoc ? `<a class="btn big ghost" href="#read-${adoc.id}">続きを読む<small>${esc(adoc.title.slice(0, 40))}・${fmtClock(active.ms)}</small></a>` : ''}
-    <a class="btn big ghost" href="#library">読む<small>論文・ニュース・記事・映画の字幕</small></a>
-    <a class="btn big ghost" href="#learn">学ぶ<small>単語コース・文法・イディオム・会話・発音</small></a>
-  </section>
-  ${total === 0 ? `<section class="pad note"><b>はじめに</b><ol>
-    <li>「読む」で論文（PMID・PDF）、ニュースや記事（URL・貼り付け）、映画の字幕ファイルを取り込みます。</li>
-    <li>時間を測りながら読み、分からない語をタップしてA（医学用語）・B（学術語）・C（構文）・D（一般語句）に分けて保存します。</li>
-    <li>保存した語は文ごと「復習」に出ます。毎日数分ずつ解きます。</li>
-    <li>「学ぶ」では、TOEIC・英検1級レベルまでの単語コース、文法、イディオム、会話、発音を練習できます。</li>
+  ${menuGrid()}
+  ${total === 0 ? `<section class="pad"><details class="note" open style="margin:0"><summary><b>はじめに</b></summary><ol>
+    <li>まず下のボタンで、基本2000語を「知っている語」に登録します（本文で知らない語だけが目立つようになります）。</li>
+    <li>「読む」で論文（PMID・PDF）やニュース・記事（URL・貼り付け）を取り込み、分からない語をタップして保存します。保存した語は「復習」に出ます。</li>
+    <li>毎日ホームの「すぐ始める」を押せば、使える時間に合わせて順番に進めます。</li>
     <li>データは端末の中に保存されます。<a href="#settings">設定</a>でGoogleドライブ同期を使うか、週1回バックアップを書き出してください。</li></ol>
-    <p><button class="btn ghost" id="seed">基本2000語を既知語に登録</button> <button class="btn ghost" id="pack">学術表現${PHRASES.length}個を復習に追加</button></p></section>` : ''}`;
+    <p><button class="btn ghost" id="seed">基本2000語を既知語に登録</button> <button class="btn ghost" id="pack">学術表現${PHRASES.length}個を復習に追加</button></p></details></section>` : ''}`;
+  const draw = async () => {
+    const m = +$('input[name=mins]:checked').value;
+    const steps = await buildPlan(m, offset);
+    $('#steps').innerHTML = steps.map((st, i) => `<li class="${st.done ? 'done' : ''}"><a href="${st.href}"><span class="sn">${st.done ? '✓' : i + 1}</span><span class="st"><b>${esc(st.title)}</b><small>${esc(st.sub)}</small></span><span class="sa" aria-hidden="true">›</span></a>${i === steps.length - 1 && m > 5 ? '<button class="link swap" id="swap">別の練習</button>' : ''}</li>`).join('');
+    const next = steps.find((st) => !st.done);
+    $('#go').href = next ? next.href : '#learn';
+    $('#go').innerHTML = next ? `すぐ始める<small>${esc(next.title)}</small>` : '今日のメニューは完了<small>ほかの練習を選ぶ</small>';
+    $('#go').classList.toggle('ghost', !next);
+    $('#swap') && ($('#swap').onclick = async () => { offset++; await setMeta('planOffset', { day: dayKey(), n: offset }); draw(); });
+  };
+  $$('input[name=mins]').forEach((r) => (r.onchange = async () => { await setMeta('homeMins', +r.value); draw(); }));
+  await draw();
   $('#seed') && ($('#seed').onclick = seedBasic);
   $('#pack') && ($('#pack').onclick = addPack);
 }
@@ -90,6 +102,7 @@ async function library() {
   const counts = all0.reduce((m, d) => ((m[catOf(d)] = (m[catOf(d)] || 0) + 1), m), {});
   view.innerHTML = `
   <section class="pad">
+    <div class="row wrap" style="margin-bottom:12px"><a class="btn ghost" href="#listen">🎧 聞く（ポッドキャスト・音声）</a></div>
     <h2>取り込む</h2>
     <label class="fld">取り込む読み物の種類<select id="cat">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${k === lastCat ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
     <div class="stack" style="margin-top:10px">
@@ -286,6 +299,7 @@ async function route() {
     else if (h === 'pron') { await renderPron(view); leave = stopListening; }
     else if (h === 'settings') await settingsView();
     else await home();
+    markVisit(h);
   } catch (err) {
     console.error(err);
     view.innerHTML = `<p class="pad">エラーが起きました：${esc(err.message || String(err))}</p>`;

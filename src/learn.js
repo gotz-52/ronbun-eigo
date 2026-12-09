@@ -2,6 +2,7 @@ import { all, get, put, getMeta, setMeta, settings } from './db.js';
 import { addCard } from './srs.js';
 import { wordMap, saveWord, markKnown } from './words.js';
 import { GRAMMAR } from './grammar.js';
+import { GROUPS, menuGrid } from './menu.js';
 import { IDIOMS } from './idioms.js';
 import { ROOTS } from './medroots.js';
 import { ER, ER_SCENES } from './erdata.js';
@@ -21,22 +22,7 @@ const CLS_OF = { nawl: 'B', adv: 'D', ngsl: 'D', tsl: 'D', bsl: 'D' };
 // ---------- hub ----------
 export async function renderLearn(view) {
   setTitle('学ぶ');
-  const items = [
-    ['#listen', 'リスニング・ポッドキャスト', '番組を検索して登録し、速度を変えて聞く。字幕があれば同期表示し、読み物として保存。手元の音声ファイル＋字幕も。'],
-    ['#write', '英作文・添削', '抄録の要約・症例プレゼン・日記を英語で書き（話し）、Claudeへの添削依頼を作る。直された文は復習カードに。'],
-    ['#measure', '実力測定', '語彙サイズ測定（約5分）と、月1回の読解測定。結果は進捗レポートに載ります。'],
-    ['#courses', '単語コース', '基礎2800語・TOEIC・ビジネス・学術・英検1級レベル。知っている語を仕分けて、知らない語だけ復習します。'],
-    ['#grammar', '文法', `${GRAMMAR.length}単元・${GRAMMAR.reduce((n, g) => n + g.q.length, 0)}問。時制・仮定法・倒置など入試〜1級頻出の型を4択で。`],
-    ['#er', '救急の英語', `問診・説明・コンサルト（SBAR）・症例プレゼン・蘇生の定型表現${ER.length}個。日本語から英語で言う練習。`],
-    ['#roots', '医学用語の語根', `hypo-、-itis、nephr/o など${ROOTS.length}個。辞書にない医学用語を分解して読めるように。`],
-    ['#idioms', 'イディオム・句動詞', `${IDIOMS.length}表現。4択クイズと復習カード。`],
-    ['#dict', 'ディクテーション', '読み上げを聞いて書き取る。救急の英語・会話・自分のカードの文から。'],
-    ['#roleplay', '英会話ロールプレイ', '日常・旅行・ビジネス・医療の会話で、自分の役を声に出して練習します。'],
-    ['#pron', '発音', 'L/R・TH などの聞き分けと、音声認識による発音チェック。'],
-    ['#talk', '独り言・言えなかった表現', '1分の独り言の録音、言えなかった表現のメモ、シャドーイング。'],
-    ['#words', '単語帳・教材', '保存した語の一覧と編集、日常会話フレーズなどの教材、自分で追加。'],
-  ];
-  view.innerHTML = `<section class="pad hub">${items.map(([h, t, d]) => `<a class="hubc" href="${h}"><b>${t}</b><span>${d}</span></a>`).join('')}</section>`;
+  view.innerHTML = menuGrid(GROUPS.map((g) => ({ ...g, items: g.items.filter(([h]) => !['#library', '#review', '#stats'].includes(h)) })).filter((g) => g.items.length));
 }
 
 // ---------- word courses ----------

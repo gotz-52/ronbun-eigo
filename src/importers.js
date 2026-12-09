@@ -1,7 +1,7 @@
 // Importers for web articles, subtitles and plain text
 import { textToParas } from './text.js';
 
-export const CATS = { paper: '論文', news: 'ニュース', article: '記事・ブログ', movie: '映画・ドラマ', other: 'その他' };
+export const CATS = { paper: '論文', news: 'ニュース', article: '記事・ブログ', movie: '映画・ドラマ', listen: '音声・ポッドキャスト', other: 'その他' };
 
 const words = (t) => (t.match(/[A-Za-z]+/g) || []).length;
 
@@ -47,4 +47,37 @@ export function parseSubtitles(text) {
 export function fileToDoc(name, text) {
   if (/\.(srt|vtt)$/i.test(name)) return { title: name.replace(/\.(srt|vtt)$/i, ''), paras: parseSubtitles(text), cat: 'movie', source: '字幕ファイル' };
   return { title: name.replace(/\.txt$/i, ''), paras: textToParas(text), cat: 'other', source: 'テキストファイル' };
+}
+
+// timed cues for synced transcripts: [{start, end, text}] (seconds)
+const tsec = (t) => { const m = t.trim().replace(',', '.').split(':').map(Number); return m.length === 3 ? m[0] * 3600 + m[1] * 60 + m[2] : m[0] * 60 + m[1]; };
+export function parseCuesTimed(text) {
+  const out = [];
+  for (const block of text.replace(/\r/g, '').replace(/^﻿/, '').split(/\n\s*\n/)) {
+    const lines = block.split('\n'); const i = lines.findIndex((l) => l.includes('-->')); if (i < 0) continue;
+    const [a, b] = lines[i].split('-->'); const t = lines.slice(i + 1).join(' ').replace(/<[^>]+>/g, '').replace(/\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim();
+    if (t) out.push({ start: tsec(a), end: tsec(b.trim().split(/\s/)[0]), text: t });
+  }
+  return out;
+}
+// podcast RSS -> {title, image, episodes:[{id,title,date,url,dur,tr,trType}]}
+export function parseFeed(xml) {
+  const d = new DOMParser().parseFromString(xml, 'text/xml');
+  if (d.querySelector('parsererror') && !d.querySelector('item')) throw new Error('RSSとして読めませんでした');
+  const q = (el, sel) => el.getElementsByTagName(sel)[0];
+  const ch = q(d, 'channel') || d;
+  const eps = [...d.getElementsByTagName('item')].slice(0, 40).map((it) => {
+    const enc = q(it, 'enclosure'); const trs = [...it.getElementsByTagName('podcast:transcript')];
+    const tr = trs.find((x) => /vtt|srt/i.test(x.getAttribute('type') || '')) || null;
+    return { id: (q(it, 'guid')?.textContent || enc?.getAttribute('url') || '').trim(), title: q(it, 'title')?.textContent?.trim() || '', date: Date.parse(q(it, 'pubDate')?.textContent || '') || 0,
+      url: enc?.getAttribute('url') || '', dur: q(it, 'itunes:duration')?.textContent || '', tr: tr?.getAttribute('url') || '', trType: tr?.getAttribute('type') || '' };
+  }).filter((e) => e.url);
+  return { title: q(ch, 'title')?.textContent?.trim() || 'ポッドキャスト', image: q(ch, 'itunes:image')?.getAttribute('href') || q(ch, 'url')?.textContent || '', episodes: eps };
+}
+export async function fetchText(url, { useReader }) {
+  try { const r = await fetch(url, { mode: 'cors' }); if (r.ok) return await r.text(); } catch { /* CORS */ }
+  if (!useReader) throw new Error('アプリから直接読み込めませんでした（配信元が許可していない可能性）。「読み取りサービスを使う」をオンにして再試行できます');
+  const r = await fetch('https://r.jina.ai/' + url, { headers: { 'X-Return-Format': 'html', Accept: 'text/plain' } });
+  if (!r.ok) throw new Error(`読み取りサービスで取得できませんでした（${r.status}）`);
+  return r.text();
 }

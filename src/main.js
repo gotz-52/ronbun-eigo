@@ -14,6 +14,9 @@ import { clientId, signIn, signedIn, sync } from './sync.js';
 import { renderLearn, renderCourses, renderCourse, renderGrammar, renderGram, renderIdioms, renderPack, renderEr, renderDictation } from './learn.js';
 import { renderRoleplay, renderRp, renderPron, stopListening } from './speak.js';
 import { CATS, fetchArticle, fileToDoc } from './importers.js';
+import { renderWrite, renderWriteOne } from './write.js';
+import { renderMeasure } from './measure.js';
+import { renderListen, renderPod, leaveListen } from './listen.js';
 import { $, $$, toast, setTitle, closeSheet, closeModal, confirmBox, download, fmtMin, fmtDate, fmtClock } from './ui.js';
 
 const view = $('#view');
@@ -30,12 +33,15 @@ async function home() {
   const lastBackup = await getMeta('lastBackup', 0);
   const total2 = (await all('words')).length;
   const needBackup = total2 > 20 && Date.now() - lastBackup > 7 * 86400000;
+  const lastMeasure = Math.max(0, ...(await all('sessions')).filter((x) => x.monthly).map((x) => x.end), ...(await all('notes')).filter((n) => n.type === 'vtest').map((n) => n.at));
+  const needMeasure = total2 > 30 && Date.now() - lastMeasure > 28 * 86400000;
   view.innerHTML = `
   <section class="hero">
     <div class="today"><b>${due + fresh}</b><span>今日の復習（期日 ${due}・新規 ${fresh}）</span></div>
     <div class="today"><b>${streak(days)}</b><span>日連続</span></div>
     <div class="today"><b>${fmtMin(days.get(dayKey()) || 0)}</b><span>今日の学習</span></div>
   </section>
+  ${needMeasure ? `<div class="note">前回の実力測定から4週間以上たっています。<a href="#measure">実力測定</a>で語彙と読解を測りましょう。</div>` : ''}
   ${needBackup ? `<div class="note warn">前回のバックアップから7日以上たっています。<a href="#settings">設定</a>から書き出してください。</div>` : ''}
   <section class="pad actions">
     <a class="btn big" href="#review">復習する</a>
@@ -200,7 +206,7 @@ async function settingsView() {
     <div class="row wrap"><button class="btn" id="exp">バックアップを書き出す</button><label class="btn ghost file">復元する<input type="file" id="imp" accept="application/json" hidden></label></div>
     <button class="btn ghost" id="anki">Anki用CSVを書き出す</button>
     ${persisted ? '' : '<button class="btn ghost" id="pers">保存領域の保護を申請する</button>'}
-    <p class="muted small">録音はバックアップに含まれません。辞書データ：EJDict（パブリックドメイン）。<a href="DATA-LICENSES.txt" target="_blank" rel="noopener">データの出典とライセンス</a></p>
+    <p class="muted small">録音はバックアップに含まれません。辞書データ：EJDict（パブリックドメイン）、WordNet 3.1（Princeton）、MeSH 2026（NLM）。<a href="DATA-LICENSES.txt" target="_blank" rel="noopener">データの出典とライセンス</a></p>
   </section>`;
   const save = async () => setMeta('settings', { newPerDay: +$('#npd').value, retention: +$('#ret').value, ttsRate: +$('#tts').value, hlNew: $('#hln').checked, autoKnown: $('#ak').checked });
   $('#gcid').onchange = async (e) => { await setMeta('gClientId', e.target.value.trim()); toast('クライアントIDを保存しました'); };
@@ -222,7 +228,7 @@ async function settingsView() {
     const cards = await all('cards');
     const q = (x) => `"${String(x ?? '').replace(/"/g, '""')}"`;
     const rows = cards.map((c) => c.kind === 'cloze' ? [c.sent.replace(new RegExp(c.answer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), '_____'), `${c.answer} ${c.meaning || ''}`]
-      : c.kind === 'ja2en' ? [c.ja, c.en] : c.kind === 'en2ja' ? [c.en, `${c.ja}<br>${c.ex || ''}`] : c.kind === 'mcq' ? [`${c.q}<br>${c.choices.join(' / ')}`, `${c.choices[c.ans]}<br>${c.expl || ''}`] : [c.sent, c.note || '']);
+      : c.kind === 'ja2en' ? [c.ja, c.en] : c.kind === 'en2ja' ? [c.en, `${c.ja}<br>${c.ex || ''}`] : c.kind === 'mcq' ? [`${c.q}<br>${c.choices.join(' / ')}`, `${c.choices[c.ans]}<br>${c.expl || ''}`] : c.kind === 'fix' ? [c.orig, c.fixed] : [c.sent, c.note || '']);
     download(`eigo-anki-${dayKey()}.csv`, '﻿' + rows.map((r) => r.map(q).join(',')).join('\n'), 'text/csv');
   };
   $('#pers') && ($('#pers').onclick = async () => { const ok = await navigator.storage?.persist?.(); toast(ok ? '保護が有効になりました' : 'ブラウザに許可されませんでした。ホーム画面に追加すると許可されやすくなります'); settingsView(); });
@@ -247,8 +253,8 @@ async function route() {
   closeSheet(); closeModal();
   if (leave) { leave(); leave = null; }
   const h = location.hash.slice(1) || 'home';
-  const LEARN = ['learn', 'talk', 'words', 'courses', 'grammar', 'idioms', 'roots', 'er', 'dict', 'roleplay', 'pron'];
-  const tab = h.startsWith('read-') ? 'library' : h === 'quick' ? 'review' : h === 'settings' ? 'home' : LEARN.includes(h) || /^(course|gram|rp)-/.test(h) ? 'learn' : h;
+  const LEARN = ['learn', 'talk', 'words', 'courses', 'grammar', 'idioms', 'roots', 'er', 'dict', 'roleplay', 'pron', 'write', 'measure', 'listen'];
+  const tab = h.startsWith('read-') ? 'library' : h === 'quick' ? 'review' : h === 'settings' ? 'home' : LEARN.includes(h) || /^(course|gram|rp|write|pod)-/.test(h) ? 'learn' : h;
   $$('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.t === tab));
   document.body.classList.toggle('reading', h.startsWith('read-'));
   window.scrollTo(0, 0);
@@ -270,6 +276,11 @@ async function route() {
     else if (h === 'roots') await renderPack(view, 'roots');
     else if (h === 'er') { await renderEr(view); leave = stopListening; }
     else if (h === 'dict') await renderDictation(view);
+    else if (h === 'write') await renderWrite(view);
+    else if (h.startsWith('write-')) { await renderWriteOne(view, h.slice(6)); leave = stopListening; }
+    else if (h === 'measure') await renderMeasure(view);
+    else if (h === 'listen') { await renderListen(view); leave = leaveListen; }
+    else if (h.startsWith('pod-')) { await renderPod(view, h.slice(4)); leave = leaveListen; }
     else if (h === 'roleplay') await renderRoleplay(view);
     else if (h.startsWith('rp-')) { await renderRp(view, h.slice(3)); leave = stopListening; }
     else if (h === 'pron') { await renderPron(view); leave = stopListening; }

@@ -152,3 +152,14 @@ mark{background:#f2a54166;color:inherit;border-radius:3px;padding:0 2px}
 .gap.hit{color:var(--ok)}.gap.ext{color:var(--warm)}.gap.miss{color:#b4432f;background:#b4432f1a}.gap.none{color:transparent}
 .gref{max-height:38vh;overflow:auto;font-family:var(--serif);font-size:15px;border:1px solid var(--line);border-radius:9px;padding:4px 12px;margin-bottom:10px}
 .rpt{white-space:pre-wrap;font-size:12.5px;line-height:1.5;background:var(--paper);border:1px solid var(--line);border-radius:9px;padding:10px;max-height:50vh;overflow:auto;user-select:text}
+/* english-english, writing, listening */
+.enen{margin:4px 0 8px}.enen summary{font-size:13px;padding:2px 0}
+.ee{margin:4px 0;line-height:1.5}.eet{display:inline-block;font-size:11px;padding:0 5px;border-radius:4px;background:var(--line);color:var(--ink);margin-right:3px}
+.diff ins{background:#2f8a4f2a;color:var(--ok);text-decoration:none;border-radius:3px;padding:0 2px}
+.diff del{color:#b4432f;text-decoration:line-through;opacity:.8}
+.player{position:sticky;top:52px;z-index:4;background:var(--bg);border-bottom:1px solid var(--line)}
+.player audio{width:100%;margin:8px 0}
+.cues{max-height:40vh;overflow:auto;position:relative}
+.tcue{margin:0;padding:6px 8px;border-radius:8px;font-family:var(--serif);font-size:17px;cursor:pointer}
+.tcue.on{background:#d98a1f22;border-left:3px solid var(--warm)}
+.linkrow{background:none;border:0;text-align:left;font:inherit;color:inherit;padding:0;cursor:pointer}

@@ -1,10 +1,12 @@
 import { openDB } from 'idb';
 
-const STORES = ['docs', 'words', 'cards', 'revlog', 'talk', 'recs', 'meta', 'sessions'];
+const STORES = ['docs', 'words', 'cards', 'revlog', 'talk', 'recs', 'meta', 'sessions', 'notes'];
 let dbp;
 export function db() {
-  if (!dbp) dbp = openDB('eigo', 1, {
-    upgrade(d) {
+  if (!dbp) dbp = openDB('eigo', 2, {
+    upgrade(d, old) {
+      if (old < 2) d.createObjectStore('notes', { keyPath: 'id' }); // writings, podcasts, tests
+      if (old >= 1) return;
       d.createObjectStore('docs', { keyPath: 'id' });
       d.createObjectStore('words', { keyPath: 'key' });
       const c = d.createObjectStore('cards', { keyPath: 'id' });
@@ -24,7 +26,7 @@ export const uid = () => Date.now().toString(36) + Math.random().toString(36).sl
 export async function all(store) { return (await db()).getAll(store); }
 export async function get(store, key) { return (await db()).get(store, key); }
 // every synced record carries u = last modified time; deletions leave a tombstone
-export const SYNCED = ['docs', 'words', 'cards', 'talk', 'sessions', 'revlog'];
+export const SYNCED = ['docs', 'words', 'cards', 'talk', 'sessions', 'revlog', 'notes'];
 const stamp = (store, val) => { if (SYNCED.includes(store) && val && typeof val === 'object') val.u = Date.now(); return val; };
 export async function put(store, val, key) { return (await db()).put(store, stamp(store, val), key); }
 export async function del(store, key) {

@@ -12,6 +12,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,mjs,css,html,png,json}'],
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
         navigateFallback: 'index.html',
+        globIgnores: ['**/wn/**', '**/mesh/**'],
+        runtimeCaching: [{ urlPattern: /\/(wn|mesh)\/[^/]+\.json$/, handler: 'CacheFirst', options: { cacheName: 'dict-shards', expiration: { maxEntries: 60 } } }],
       },
       manifest: {
         name: '論文で英語',

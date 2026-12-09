@@ -55,7 +55,7 @@ export async function renderStats(view) {
   const wk = [...Array(7)].reduce((n, _, i) => n + (days.get(dayKey(today - i * 86400000 + 3600000)) || 0), 0);
   const wpm = ss.filter((x) => x.wpm).slice(-30).map((x) => ({ v: x.wpm, l: fmtDate(x.end), m: x.monthly }));
   const cov = ss.filter((x) => x.coverage != null).slice(-30).map((x) => ({ v: Math.round(x.coverage * 100), l: fmtDate(x.end), m: x.monthly }));
-  const comp = ss.slice(-30).map((x) => ({ v: x.comp, l: fmtDate(x.end), m: x.monthly }));
+  const comp = ss.filter((x) => x.comp != null).slice(-30).map((x) => ({ v: x.comp, l: fmtDate(x.end), m: x.monthly }));
   const daily = [...Array(30)].map((_, i) => { const t0 = today - (29 - i) * 86400000; return { v: revs.filter((r) => r.at >= t0 && r.at < t0 + 86400000).length, l: fmtDate(t0 + 3600000) }; });
   const cnt = (f) => words.filter(f).length;
   const monthly = ss.filter((x) => x.monthly).reverse();
@@ -84,14 +84,16 @@ export async function buildReport(days, memo = '') {
   const DAY = 86400000; const t1 = Date.now(); const t0 = startOfDay() - (days - 1) * DAY;
   const cmap = new Map(cards.map((c) => [c.id, c])); const dmap2 = new Map(docs.map((d) => [d.id, d]));
   const inP = (t) => t >= t0 && t <= t1;
-  const ss = sessions.filter((x) => inP(x.end)).sort((a, b) => a.end - b.end);
+  const ssAll = sessions.filter((x) => inP(x.end)).sort((a, b) => a.end - b.end);
+  const ss = ssAll.filter((x) => x.kind !== 'listen'); const ls = ssAll.filter((x) => x.kind === 'listen');
   const rv = revs.filter((r) => inP(r.at));
   const readMs = ss.reduce((n, x) => n + (x.ms || 0), 0); const revMs = rv.reduce((n, r) => n + Math.min(r.ms || 0, 120000), 0);
   let studied = 0; for (let i = 0; i < days; i++) if (dmap.has(dayKey(t0 + i * DAY + 3600000))) studied++;
   const pc = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '–');
   const L = [];
   L.push(`# 英語学習レポート（${dayKey(t0)}〜${dayKey(t1)}、${days}日間）`, '');
-  L.push('## 量', `- 学習時間 ${fmtMin(readMs + revMs)}（読む ${fmtMin(readMs)}・復習 ${fmtMin(revMs)}）、学習した日 ${studied}/${days}日、連続 ${streak(dmap)}日`);
+  const lisMs = ls.reduce((n, x) => n + (x.ms || 0), 0);
+  L.push('## 量', `- 学習時間 ${fmtMin(readMs + revMs + lisMs)}（読む ${fmtMin(readMs)}・聞く ${fmtMin(lisMs)}・復習 ${fmtMin(revMs)}）、学習した日 ${studied}/${days}日、連続 ${streak(dmap)}日`);
   const ok = rv.filter((r) => r.rating >= 3).length;
   L.push(`- 復習 ${rv.length}回（「正解」「簡単」${pc(ok, rv.length)}、新規 ${rv.filter((r) => r.wasNew).length}枚）`);
   const byTag = {}; for (const r of rv) { const c = cmap.get(r.cardId); const k = c ? tagOf(c) : '削除済み'; byTag[k] = byTag[k] || [0, 0]; byTag[k][0]++; if (r.rating >= 3) byTag[k][1]++; }
@@ -107,6 +109,12 @@ export async function buildReport(days, memo = '') {
   const before = sessions.filter((x) => x.end < t0 && x.wpm).slice(-5); const during = ss.filter((x) => x.wpm);
   const avg = (a) => Math.round(a.reduce((n, x) => n + x.wpm, 0) / a.length);
   if (during.length) L.push(`- 語/分の平均：期間前（直近5回）${before.length ? avg(before) : '–'} → 期間中 ${avg(during)}`);
+  if (ls.length) L.push(`- 聞いたもの：${[...new Set(ls.map((x) => x.title.replace(/^🎧 /, '').slice(0, 40)))].slice(0, 8).join('、')}`);
+  const notes = await all('notes');
+  const wr = notes.filter((n) => n.type === 'writing' && inP(n.createdAt));
+  if (wr.length) { L.push(`- 英作文 ${wr.length}本（添削済み ${wr.filter((n) => n.corrected).length}本、直された文 ${wr.reduce((n, x) => n + (x.fixes || 0), 0)}）`); for (const w of wr.filter((n) => n.corrected).slice(-2)) L.push(`  - 例：${w.text.slice(0, 100)} → ${w.corrected.slice(0, 100)}`); }
+  const vt = notes.filter((n) => n.type === 'vtest').sort((a, b) => a.at - b.at);
+  if (vt.length) { const a = vt.at(-1), b0 = vt.at(-2); L.push(`- 語彙サイズ測定（${dayKey(a.at)}）：${a.bands.map((x, i) => `${x.name} ${x.pct}%${b0 ? `(前回${b0.bands[i]?.pct ?? '–'}%)` : ''}`).join('、')}、誤反応 ${a.fa}/${a.nPseudo}`); }
   L.push('');
   const cnt = (f) => words.filter(f).length; const lc = (c) => cnt((w) => w.status === 'learning' && w.cls === c);
   L.push('## 語彙', `- 学習中 ${cnt((w) => w.status === 'learning')}語（A医学 ${lc('A')}・B学術 ${lc('B')}・C構文 ${lc('C')}・D一般 ${lc('D')}）、既知 ${cnt((w) => w.status === 'known')}語`);

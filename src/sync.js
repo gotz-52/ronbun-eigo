@@ -55,7 +55,7 @@ export async function snapshot() {
   out.settings = await d.get('meta', 'settings'); out.settingsU = (await d.get('meta', 'settingsU')) || 0;
   return out;
 }
-const KEY = { docs: 'id', words: 'key', cards: 'id', talk: 'id', sessions: 'id' };
+const KEY = { docs: 'id', words: 'key', cards: 'id', talk: 'id', sessions: 'id', notes: 'id' };
 const revKey = (r) => `${r.cardId}|${r.at}`;
 const reviveCard = (c) => { if (c.fsrs) for (const k of ['due', 'last_review']) if (c.fsrs[k]) c.fsrs[k] = new Date(c.fsrs[k]); return c; };
 

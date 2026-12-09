@@ -1,5 +1,6 @@
 import { get, put, uid, settings, getMeta, setMeta } from './db.js';
-import { loadDict, lookup, shortMeaning } from './dict.js';
+import { loadDict, lookup, shortMeaning, candidates } from './dict.js';
+import { enDefs, enDefsHtml } from './wordnet.js';
 import { TOKEN_RE, sentenceAt, countWords, esc, chunkBreaks } from './text.js';
 import { wordMap, saveWord, markKnown, statusOf } from './words.js';
 import { addCard } from './srs.js';
@@ -75,6 +76,7 @@ export async function renderReader(view, id) {
       <button class="btn sm ghost" data-a="say">🔊</button></div>
       <div class="mean">${meaning ? esc(shortMeaning(meaning)) : '<span class="muted">内蔵辞書にありません。下の外部辞書で調べて意味を書き込めます。</span>'}</div>
       ${meaning && meaning.split(' / ').length > 4 ? '<button class="link" data-a="more">すべての意味</button><div class="mean full" hidden>' + esc(meaning.replace(/『|』/g, '')) + '</div>' : ''}
+      <details class="enen" ${meaning ? '' : 'open'}><summary>英英辞典</summary><div id="enen" class="small">読み込み中…</div></details>
       <label class="fld">自分用の意味・メモ<input id="mymean" value="${esc(w?.meaning && w.custom ? w.meaning : '')}" placeholder="例：晶質液"></label>
       <p class="sent">${hl}</p>
       ${w?.status === 'learning' ? `<p class="saved">保存済み（${esc(w.cls)} ${CLS[w.cls] || ''}）</p>` : ''}
@@ -89,6 +91,7 @@ export async function renderReader(view, id) {
         <a class="btn ghost" target="_blank" rel="noopener" href="https://ejje.weblio.jp/content/${encodeURIComponent(isPhrase ? surface : key)}">Weblio</a>
         <a class="btn ghost" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent((isPhrase ? surface : key) + ' 意味 医学')}">検索</a>
       </div>`);
+    enDefs(isPhrase ? [surface.toLowerCase()] : [...new Set([key, ...candidates(surface)])]).then((r) => { const el = $('#enen', sh); if (el) el.innerHTML = enDefsHtml(r, esc); });
     sh.onclick = async (e) => {
       const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
       if (a === 'say') speak(surface, s.ttsRate);

@@ -3,7 +3,8 @@ import { queue, preview, answer, Rating, fmtIvl } from './srs.js';
 import { wordMap, saveWord } from './words.js';
 import { $, esc, setTitle, speak, toast, fmtClock } from './ui.js';
 import { DECKS } from './decks.js';
-const DECKNAME = { ...Object.fromEntries(DECKS.map((d) => [d.id, d.name])), academic: '学術表現', grammar: '文法', idioms: 'イディオム', roleplay: '会話', roots: '語根', er: '救急の英語',
+import { diffHtml } from './write.js';
+const DECKNAME = { ...Object.fromEntries(DECKS.map((d) => [d.id, d.name])), academic: '学術表現', grammar: '文法', idioms: 'イディオム', roleplay: '会話', roots: '語根', er: '救急の英語', write: '英作文の直し',
   'c-ngsl': '基礎語', 'c-tsl': 'TOEIC', 'c-bsl': 'ビジネス', 'c-nawl': '学術語', 'c-adv': '上級語彙' };
 export const tagOf = (c) => DECKNAME[c.deck] || (c.kind === 'cloze' ? '穴埋め' : c.kind === 'sent' ? '構文' : c.kind === 'ja2en' ? '和→英' : c.wordKey ? '単語' : '学術表現');
 
@@ -19,6 +20,7 @@ function front(c) {
   if (c.kind === 'cloze') return `<p class="cue">空欄に入る語を思い出す</p><p class="csent">${blank(c.sent, c.answer)}</p>`;
   if (c.kind === 'ja2en') return `<p class="cue">英語で言うと？（声に出す）</p><p class="cja">${esc(c.ja)}</p>`;
   if (c.kind === 'en2ja') return `<p class="cue">意味を思い出す</p><p class="cen">${esc(c.en)}</p>${c.ipa ? `<p class="ipa">/${esc(c.ipa)}/</p>` : ''}${c.ex ? `<p class="csent muted">${esc(c.ex)}</p>` : ''}`;
+  if (c.kind === 'fix') return `<p class="cue">自分が書いた文。より自然に直すと？（声に出す）</p><p class="csent">${esc(c.orig)}</p>`;
   if (c.kind === 'mcq') return `<p class="cue">空欄に入るものを選ぶ${c.topic ? `（${esc(c.topic)}）` : ''}</p><p class="csent">${esc(c.q).replace('___', '<span class="blank">　　　</span>')}</p><ol class="mcq">${c.choices.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`;
   return `<p class="cue">文の構造と意味をつかむ</p><p class="csent">${esc(c.sent)}</p>`;
 }
@@ -29,10 +31,11 @@ function back(c) {
   }
   if (c.kind === 'ja2en') return `<p class="cans big">${esc(c.en)}</p>`;
   if (c.kind === 'en2ja') return `<p class="cans"><b>${esc(c.ja)}</b></p>`;
+  if (c.kind === 'fix') return `<p class="csent cmp diff">${diffHtml(c.orig, c.fixed)}</p>`;
   if (c.kind === 'mcq') return `<p class="csent">${esc(c.q).replace('___', `<mark>${esc(c.choices[c.ans])}</mark>`)}</p><p class="cans">${esc(c.expl || '')}</p>`;
   return `<p class="cans">${c.note ? esc(c.note) : '<span class="muted">訳メモなし（ここに読み方を書き足せます）</span>'}</p><textarea id="cnote" rows="2" placeholder="主語・動詞・訳のメモ">${esc(c.note || '')}</textarea>`;
 }
-const sayText = (c) => (c.kind === 'cloze' || c.kind === 'sent' ? c.sent : c.kind === 'ja2en' ? c.en : c.kind === 'mcq' ? c.q.replace('___', c.choices[c.ans]) : c.ex || c.en);
+const sayText = (c) => (c.kind === 'cloze' || c.kind === 'sent' ? c.sent : c.kind === 'ja2en' ? c.en : c.kind === 'mcq' ? c.q.replace('___', c.choices[c.ans]) : c.kind === 'fix' ? c.fixed : c.ex || c.en);
 
 export async function renderReview(view, { minutes } = {}) {
   const s = await settings();

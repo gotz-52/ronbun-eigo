@@ -63,5 +63,46 @@ NOTES  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ## 辞書（public/dict.json）
 - EJDict-hand（パブリックドメイン／CC0）
 
+## 英英辞典（public/wn/）
+- WordNet 3.1（Princeton University）。npm パッケージ wordnet-db 3.1.14 のデータから、見出し語ごとに最大4つの語義・定義・用例を抜き出して変換。以下はその使用許諾。
+
+```
+WordNet Release 3.0
+
+This software and database is being provided to you, the LICENSEE, by  
+Princeton University under the following license.  By obtaining, using  
+and/or copying this software and database, you agree that you have  
+read, understood, and will comply with these terms and conditions.:  
+  
+Permission to use, copy, modify and distribute this software and  
+database and its documentation for any purpose and without fee or  
+royalty is hereby granted, provided that you agree to comply with  
+the following copyright notice and statements, including the disclaimer,  
+and that the same appear on ALL copies of the software, database and  
+documentation, including modifications that you make for internal  
+use or for distribution.  
+  
+WordNet 3.0 Copyright 2006 by Princeton University.  All rights reserved.  
+  
+THIS SOFTWARE AND DATABASE IS PROVIDED "AS IS" AND PRINCETON  
+UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR  
+IMPLIED.  BY WAY OF EXAMPLE, BUT NOT LIMITATION, PRINCETON  
+UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES OF MERCHANT-  
+ABILITY OR FITNESS FOR ANY PARTICULAR PURPOSE OR THAT THE USE  
+OF THE LICENSED SOFTWARE, DATABASE OR DOCUMENTATION WILL NOT  
+INFRINGE ANY THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR  
+OTHER RIGHTS.  
+  
+The name of Princeton University or Princeton may not be used in  
+advertising or publicity pertaining to distribution of the software  
+and/or database.  Title to copyright in this software, database and  
+any associated documentation shall at all times remain with  
+Princeton University and LICENSEE agrees to preserve same.
+```
+
+## 医学用語の英英（public/mesh/）
+- Medical Subject Headings（MeSH）2026年版、米国国立医学図書館（NLM）作成。ASCII 版の記述子（d2026.bin）から、見出し語・同義語とスコープノート（定義）を抜き出して変換（長い定義は省略、大文字表記の一部を小文字化）。
+- 内容は NLM が作成したものだが、本アプリでの変換・省略は NLM の確認を受けておらず、NLM が本アプリを推奨するものではない。利用条件は NLM の MeSH 利用規約による（https://www.nlm.nih.gov/databases/download/terms_and_conditions_mesh.html 【要検証】）。
+
 ## 文法問題・イディオム・会話・発音の教材、学術表現・日常会話フレーズ
-- 本アプリ用に作成したもの（src/grammar.js, src/idioms.js, src/speakdata.js, src/decks.js, src/phrases.js, src/medroots.js, src/erdata.js）。
+- 本アプリ用に作成したもの（src/grammar.js, src/idioms.js, src/speakdata.js, src/decks.js, src/phrases.js, src/medroots.js, src/erdata.js）。測定用の実在しない語（src/measure.js）も同様。

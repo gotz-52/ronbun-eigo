@@ -94,7 +94,7 @@ export async function renderPod(view, id) {
   const play = async (ep) => {
     leaveListen();
     p.lastAt = Date.now(); await put('notes', p);
-    player($('#pp'), { src: ep.url, title: ep.title, start: p.pos?.[ep.id] || 0, show: p.title, tr: ep.tr,
+    player($('#pp'), { src: ep.url, title: ep.title, dur: ep.dur ? fmtDur(ep.dur) : '', start: p.pos?.[ep.id] || 0, show: p.title, tr: ep.tr,
       save: async (sec, ended) => { const cur = (await get('notes', p.id)) || p; cur.pos = { ...(cur.pos || {}), [ep.id]: ended ? 0 : Math.floor(sec) }; if (ended) cur.done = { ...(cur.done || {}), [ep.id]: 1 }; p = cur; await put('notes', cur); } });
     window.scrollTo(0, 0);
   };
@@ -108,6 +108,7 @@ function player(box, o) {
   const rates = [0.75, 0.9, 1, 1.25, 1.5];
   box.innerHTML = `<section class="pad player"><div class="dt">${esc(o.title)}</div>${o.show ? `<div class="muted small">${esc(o.show)}</div>` : ''}
     <audio id="au" src="${esc(o.src)}" preload="metadata" controls></audio>
+    <div class="muted small" id="aufile">音声ファイル：${esc(decodeURIComponent((o.src.split('?')[0].split('/').pop() || '')).slice(0, 60))}${o.dur ? ` · RSS上の長さ ${esc(o.dur)}` : ''}</div>
     <div class="row wrap"><button class="btn sm ghost" data-s="-10">−10秒</button><button class="btn sm ghost" data-s="10">+10秒</button>
       <span class="chips" style="margin:0">${rates.map((r) => `<button class="chip ${r === 1 ? 'on' : ''}" data-r="${r}">${r}x</button>`).join('')}</span></div>
     ${o.tr ? '<button class="btn sm ghost" id="trl">字幕を読み込む</button>' : ''}
@@ -128,7 +129,11 @@ function player(box, o) {
   box.onclick = async (e) => {
     const s = e.target.closest('[data-s]'); if (s) au.currentTime = Math.max(0, au.currentTime + +s.dataset.s);
     const r = e.target.closest('[data-r]'); if (r) { au.playbackRate = +r.dataset.r; $$('[data-r]', box).forEach((x) => x.classList.toggle('on', x === r)); setMeta('listenRate', +r.dataset.r); }
-    const c = e.target.closest('[data-t]'); if (c) { au.currentTime = +c.dataset.t; au.play().catch(() => {}); }
+    const c = e.target.closest('[data-t]');
+    if (c && aligning) { off = au.currentTime - +c.dataset.t; aligning = false; offUi(); toast(`字幕を${off >= 0 ? '+' : ''}${off.toFixed(1)}秒ずらしました`); }
+    else if (c) { au.currentTime = Math.max(0, +c.dataset.t + off); au.play().catch(() => {}); }
+    const so = e.target.closest('[data-off]'); if (so) { off += +so.dataset.off; offUi(); }
+    if (e.target.id === 'align') { aligning = !aligning; offUi(); }
     if (e.target.id === 'trl') {
       e.target.disabled = true;
       try { const t = await fetchText(o.tr, { useReader: await getMeta('useReader', false) }); showCues(parseCuesTimed(t), t); e.target.remove(); }
@@ -140,14 +145,20 @@ function player(box, o) {
       doc.coverage = (await coverage(paras)).known; await put('docs', doc); toast('読み物に保存しました（読む → 音声）', 3500);
     }
   };
+  let off = 0, aligning = false;
+  const offUi = () => { const el = $('#offv', box); if (el) el.textContent = `字幕のずれ ${off >= 0 ? '+' : ''}${off.toFixed(1)}秒`; const a = $('#align', box); if (a) { a.classList.toggle('on', aligning); a.textContent = aligning ? '今聞こえている行をタップ' : '行をタップして合わせる'; } };
   const showCues = (cues, raw) => {
     o.subRaw = raw;
     if (!cues.length) { $('#cues', box).innerHTML = '<p class="muted small">字幕を読み取れませんでした</p>'; return; }
     $('#cues', box).innerHTML = cues.map((c) => `<p class="tcue" data-t="${c.start}">${esc(c.text)}</p>`).join('');
+    $('#cues', box).insertAdjacentHTML('beforebegin', `<div class="row wrap small" id="offbar"><span id="offv"></span><button class="chip" data-off="-2">−2秒</button><button class="chip" data-off="2">+2秒</button><button class="chip" id="align">行をタップして合わせる</button></div><p class="muted small" id="dainote" hidden>音声の長さが字幕より長く、広告などが差し込まれている可能性があります。字幕がずれるときは「行をタップして合わせる」を使ってください。</p>`);
+    offUi();
+    const chk = () => { const last = cues[cues.length - 1].end; if (au.duration && au.duration - last > 25) $('#dainote', box).hidden = false; };
+    if (au.readyState >= 1) chk(); else au.addEventListener('loadedmetadata', chk, { once: true });
     $('#cuea', box).innerHTML = '<button class="btn sm ghost" id="cuesave">字幕を読み物として保存（単語を調べて復習に入れる）</button>';
     const els = $$('#cues .tcue', box); let cur = -1;
     au.addEventListener('timeupdate', () => {
-      const t = au.currentTime; const i = cues.findIndex((c) => t >= c.start && t < c.end);
+      const t = au.currentTime - off; const i = cues.findIndex((c) => t >= c.start && t < c.end);
       if (i !== cur && i >= 0) { els[cur]?.classList.remove('on'); els[i].classList.add('on'); cur = i; const list = $('#cues', box); list.scrollTop = els[i].offsetTop - list.offsetTop - 60; }
     });
   };

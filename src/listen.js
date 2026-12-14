@@ -94,7 +94,8 @@ export async function renderPod(view, id) {
   const play = async (ep) => {
     leaveListen();
     p.lastAt = Date.now(); await put('notes', p);
-    player($('#pp'), { src: ep.url, title: ep.title, dur: ep.dur ? fmtDur(ep.dur) : '', start: p.pos?.[ep.id] || 0, show: p.title, tr: ep.tr,
+    player($('#pp'), { src: ep.url, title: ep.title, dur: ep.dur ? fmtDur(ep.dur) : '', offs: p.offs?.[ep.id] || null,
+      saveOffs: async (anchors) => { const cur = (await get('notes', p.id)) || p; cur.offs = { ...(cur.offs || {}), [ep.id]: anchors }; p = cur; await put('notes', cur); }, start: p.pos?.[ep.id] || 0, show: p.title, tr: ep.tr,
       save: async (sec, ended) => { const cur = (await get('notes', p.id)) || p; cur.pos = { ...(cur.pos || {}), [ep.id]: ended ? 0 : Math.floor(sec) }; if (ended) cur.done = { ...(cur.done || {}), [ep.id]: 1 }; p = cur; await put('notes', cur); } });
     window.scrollTo(0, 0);
   };
@@ -130,9 +131,11 @@ function player(box, o) {
     const s = e.target.closest('[data-s]'); if (s) au.currentTime = Math.max(0, au.currentTime + +s.dataset.s);
     const r = e.target.closest('[data-r]'); if (r) { au.playbackRate = +r.dataset.r; $$('[data-r]', box).forEach((x) => x.classList.toggle('on', x === r)); setMeta('listenRate', +r.dataset.r); }
     const c = e.target.closest('[data-t]');
-    if (c && aligning) { off = au.currentTime - +c.dataset.t; aligning = false; offUi(); toast(`字幕を${off >= 0 ? '+' : ''}${off.toFixed(1)}秒ずらしました`); }
-    else if (c) { au.currentTime = Math.max(0, +c.dataset.t + off); au.play().catch(() => {}); }
-    const so = e.target.closest('[data-off]'); if (so) { off += +so.dataset.off; offUi(); }
+    if (c && aligning) { const st = +c.dataset.t; const v = au.currentTime - st; anchors = [...anchors.filter((a) => a.s !== st), { s: st, off: v }].sort((a, b) => a.s - b.s); aligning = false; offChanged(); toast(`この行から後を${v >= 0 ? '+' : ''}${v.toFixed(1)}秒ずらしました`); }
+    else if (c) { const st = +c.dataset.t; au.currentTime = Math.max(0, st + offAt(st)); au.play().catch(() => {}); }
+    const so = e.target.closest('[data-off]');
+    if (so) { const cs = curStart(); const a = [...anchors].reverse().find((x) => x.s <= cs); if (a) a.off += +so.dataset.off; else anchors.unshift({ s: 0, off: +so.dataset.off }); offChanged(); }
+    if (e.target.id === 'offreset') { anchors = []; offChanged(); }
     if (e.target.id === 'align') { aligning = !aligning; offUi(); }
     if (e.target.id === 'trl') {
       e.target.disabled = true;
@@ -145,21 +148,34 @@ function player(box, o) {
       doc.coverage = (await coverage(paras)).known; await put('docs', doc); toast('読み物に保存しました（読む → 音声）', 3500);
     }
   };
-  let off = 0, aligning = false;
-  const offUi = () => { const el = $('#offv', box); if (el) el.textContent = `字幕のずれ ${off >= 0 ? '+' : ''}${off.toFixed(1)}秒`; const a = $('#align', box); if (a) { a.classList.toggle('on', aligning); a.textContent = aligning ? '今聞こえている行をタップ' : '行をタップして合わせる'; } };
+  // subtitle offsets: anchors [{s: cue start, off: seconds}] apply from that cue onward (ads can be inserted mid-episode)
+  let anchors = (o.offs || []).map((a) => ({ ...a })), aligning = false, curIdx = -1, cuesRef = [];
+  const offAt = (st) => { let v = 0; for (const a of anchors) if (a.s <= st) v = a.off; return v; };
+  const curStart = () => cuesRef[curIdx]?.start ?? 0;
+  const offChanged = () => { offUi(); if (o.saveOffs) o.saveOffs(anchors); };
+  const offUi = () => { const el = $('#offv', box); const off = offAt(curStart()); if (el) el.textContent = `字幕のずれ ${off >= 0 ? '+' : ''}${off.toFixed(1)}秒${anchors.length > 1 ? `（${anchors.length}か所で調整）` : ''}`; const a = $('#align', box); if (a) { a.classList.toggle('on', aligning); a.textContent = aligning ? '今聞こえている行をタップ' : '行をタップして合わせる'; } };
   const showCues = (cues, raw) => {
     o.subRaw = raw;
     if (!cues.length) { $('#cues', box).innerHTML = '<p class="muted small">字幕を読み取れませんでした</p>'; return; }
     $('#cues', box).innerHTML = cues.map((c) => `<p class="tcue" data-t="${c.start}">${esc(c.text)}</p>`).join('');
-    $('#cues', box).insertAdjacentHTML('beforebegin', `<div class="row wrap small" id="offbar"><span id="offv"></span><button class="chip" data-off="-2">−2秒</button><button class="chip" data-off="2">+2秒</button><button class="chip" id="align">行をタップして合わせる</button></div><p class="muted small" id="dainote" hidden>音声の長さが字幕より長く、広告などが差し込まれている可能性があります。字幕がずれるときは「行をタップして合わせる」を使ってください。</p>`);
+    cuesRef = cues;
+    $('#cues', box).insertAdjacentHTML('beforebegin', `<div class="row wrap small" id="offbar"><span id="offv"></span><button class="chip" data-off="-2">−2秒</button><button class="chip" data-off="2">+2秒</button><button class="chip" id="align">行をタップして合わせる</button><button class="chip" id="offreset">リセット</button></div><p class="muted small" id="dainote" hidden></p>`);
     offUi();
-    const chk = () => { const last = cues[cues.length - 1].end; if (au.duration && au.duration - last > 25) $('#dainote', box).hidden = false; };
+    const chk = () => {
+      const last = cues[cues.length - 1].end; const extra = au.duration - last;
+      if (!(au.duration && extra > 25)) return;
+      const n = $('#dainote', box); n.hidden = false;
+      if (!anchors.length) {
+        anchors = [{ s: 0, off: Math.round(extra) }]; offChanged();
+        n.textContent = `音声が字幕より${Math.round(extra)}秒長いため、冒頭に広告が入っていると見なして字幕を自動で+${Math.round(extra)}秒ずらしました。途中や最後に広告が入る番組ではずれが残るので、ずれた所で「行をタップして合わせる」を使ってください（その行から後だけ直ります）。`;
+      } else n.textContent = '前回のずれ（自動で決めたものか、自分で合わせたもの）を使っています。合わないときは「行をタップして合わせる」か「リセット」を使ってください。';
+    };
     if (au.readyState >= 1) chk(); else au.addEventListener('loadedmetadata', chk, { once: true });
     $('#cuea', box).innerHTML = '<button class="btn sm ghost" id="cuesave">字幕を読み物として保存（単語を調べて復習に入れる）</button>';
     const els = $$('#cues .tcue', box); let cur = -1;
     au.addEventListener('timeupdate', () => {
-      const t = au.currentTime - off; const i = cues.findIndex((c) => t >= c.start && t < c.end);
-      if (i !== cur && i >= 0) { els[cur]?.classList.remove('on'); els[i].classList.add('on'); cur = i; const list = $('#cues', box); list.scrollTop = els[i].offsetTop - list.offsetTop - 60; }
+      const t = au.currentTime; const i = cues.findIndex((c) => { const v = t - offAt(c.start); return v >= c.start && v < c.end; });
+      if (i !== cur && i >= 0) { els[cur]?.classList.remove('on'); els[i].classList.add('on'); cur = i; curIdx = i; offUi(); const list = $('#cues', box); list.scrollTop = els[i].offsetTop - list.offsetTop - 60; }
     });
   };
   if (o.cues && o.cues.length) showCues(o.cues, o.subText);

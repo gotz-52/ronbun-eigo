@@ -114,7 +114,7 @@ export async function buildReport(days, memo = '') {
   const wr = notes.filter((n) => n.type === 'writing' && inP(n.createdAt));
   if (wr.length) { L.push(`- 英作文 ${wr.length}本（添削済み ${wr.filter((n) => n.corrected).length}本、直された文 ${wr.reduce((n, x) => n + (x.fixes || 0), 0)}）`); for (const w of wr.filter((n) => n.corrected).slice(-2)) L.push(`  - 例：${w.text.slice(0, 100)} → ${w.corrected.slice(0, 100)}`); }
   const vt = notes.filter((n) => n.type === 'vtest').sort((a, b) => a.at - b.at);
-  if (vt.length) { const a = vt.at(-1), b0 = vt.at(-2); L.push(`- 語彙サイズ測定（${dayKey(a.at)}）：${a.bands.map((x, i) => `${x.name} ${x.pct}%${b0 ? `(前回${b0.bands[i]?.pct ?? '–'}%)` : ''}`).join('、')}、誤反応 ${a.fa}/${a.nPseudo}`); }
+  if (vt.length) { const a = vt.at(-1), b0 = vt.at(-2); L.push(`- 語彙サイズ測定（${dayKey(a.at)}）：${a.bands.map((x, i) => `${x.name} 意味${x.pct}%${x.use != null ? `・使える${x.use}%` : ''}${b0 ? `(前回${b0.bands[i]?.pct ?? '–'}%)` : ''}`).join('、')}、誤反応 ${a.fa}/${a.nPseudo}${a.overclaim != null ? `、知っているつもりで違った ${a.overclaim}語` : ''}`); }
   L.push('');
   const cnt = (f) => words.filter(f).length; const lc = (c) => cnt((w) => w.status === 'learning' && w.cls === c);
   L.push('## 語彙', `- 学習中 ${cnt((w) => w.status === 'learning')}語（A医学 ${lc('A')}・B学術 ${lc('B')}・C構文 ${lc('C')}・D一般 ${lc('D')}）、既知 ${cnt((w) => w.status === 'known')}語`);

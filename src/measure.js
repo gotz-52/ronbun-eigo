@@ -1,13 +1,15 @@
 // Progress measurement: yes/no vocabulary size test and monthly reading check.
-import { all, put, uid } from './db.js';
+import { all, put, uid, settings } from './db.js';
+import { addCard } from './srs.js';
+import { wordMap, saveWord, markKnown } from './words.js';
 import { loadCourses } from './learn.js';
-import { $, $$, esc, setTitle, fmtDate, fmtClock } from './ui.js';
+import { $, $$, esc, setTitle, fmtDate, fmtClock, speak, toast } from './ui.js';
 
 // made-up words (checked against EJDict and WordNet) used to correct for guessing
 const PSEUDO = ['stribble', 'cardulent', 'morphalize', 'plenticate', 'dravish', 'spondulate', 'trenchive', 'quellitude', 'frabble', 'obstrental', 'vexulate', 'grummel', 'blandure', 'corvidate', 'deflunct', 'enfrable', 'frostrate', 'glemmer', 'hastrinous', 'implunder', 'jorbish', 'mallotude', 'nerfidate', 'oblastic', 'plorient', 'quintular', 'rastible', 'unflarish', 'vandulous', 'wistrel', 'abrolate', 'benderous', 'callimate', 'dispunctive', 'expervate', 'gradulent', 'hesperate', 'inclarive', 'jentilate', 'kerbitude', 'lorphant', 'mendacate', 'nobulous', 'pervatile'];
 const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 async function bands() {
-  const cs = await loadCourses(); const c = (id) => cs.find((x) => x.id === id)?.words.map((w) => w[0]) || [];
+  const cs = await loadCourses(); const c = (id) => cs.find((x) => x.id === id)?.words || [];
   const ngsl = c('ngsl');
   return [
     { id: 'b1', name: '基礎 1〜1000位', words: ngsl.slice(0, 1000) },
@@ -26,7 +28,7 @@ export async function renderMeasure(view) {
   const mon = (await all('sessions')).filter((x) => x.monthly).sort((a, b) => b.end - a.end);
   const last = mon[0]; const dueMon = !last || Date.now() - last.end > 28 * 86400000;
   view.innerHTML = `<section class="pad"><h2>語彙サイズ測定（約5分）</h2>
-    <p class="muted small">各レベルから10語ずつと、実在しない語が混ざって出ます。「知っている（意味が言える）」か「知らない」かを直感で答えます。実在しない語に「知っている」と答えた割合で、当て推量を差し引いて推定します（Yes/No形式の語彙テストの一般的な補正）。月1回が目安です。</p>
+    <p class="muted small">各レベルから10語ずつと、実在しない語が混ざって出ます。「知らない／見たことはある／なんとなく分かる／意味を知っている／使い方も分かる」の5段階で答え、「なんとなく」以上を選んだ語は意味を見て合っていたかを確かめます。実在しない語への反応で当て推量を補正します。終わったら、知っていた語を既知に、知らなかった語を復習に仕分けられます。月1回が目安です。</p>
     <button class="btn wide" id="vt">測定を始める</button>
     ${tests.length ? `<table class="tbl" style="margin-top:12px"><thead><tr><th>日付</th>${tests.at(-1).bands.map((b) => `<th class="num">${esc(b.name.replace(/（.*/, ''))}</th>`).join('')}<th class="num">誤反応</th></tr></thead><tbody>${tests.slice(-6).reverse().map((t) => `<tr><td>${fmtDate(t.at)}</td>${t.bands.map((b) => `<td class="num">${b.pct}%</td>`).join('')}<td class="num">${t.fa}/${t.nPseudo}</td></tr>`).join('')}</tbody></table>` : ''}
   </section>
@@ -41,40 +43,82 @@ export async function renderMeasure(view) {
   $('#vt').onclick = () => runVocabTest(view);
 }
 
+const LV = [['知らない', 'r1'], ['見たことはある', 'r2'], ['なんとなく分かる', 'ghost'], ['意味を知っている', 'r3'], ['使い方も分かる', 'r4']];
 async function runVocabTest(view) {
-  const bs = await bands();
-  const items = shuffle([...bs.flatMap((b) => shuffle(b.words).slice(0, 10).map((w) => ({ w, b: b.id }))), ...shuffle(PSEUDO).slice(0, 15).map((w) => ({ w, b: 'x' }))]);
-  let k = 0; const ans = [];
+  const bs = await bands(); const s = await settings();
+  const items = shuffle([...bs.flatMap((b) => shuffle(b.words).slice(0, 10).map(([w, m, ipa]) => ({ w, m, ipa, b: b.id }))), ...shuffle(PSEUDO).slice(0, 15).map((w) => ({ w, b: 'x' }))]);
+  let k = 0; const ans = []; // {lv, ok}
   view.innerHTML = '<div id="vtb"></div>';
   const box = $('#vtb');
-  const step = async () => {
+  const step = () => {
     if (!box.isConnected) return;
     if (k >= items.length) return finish();
-    box.innerHTML = `<div class="card sortc"><div class="ctag">${k + 1} / ${items.length}</div><p class="cen">${esc(items[k].w)}</p></div>
-      <div class="ctrl"><div class="grid2" style="margin-top:0"><button class="btn r1" data-y="0">知らない</button><button class="btn r3" data-y="1">知っている</button></div>
+    const it = items[k];
+    box.innerHTML = `<div class="card sortc"><div class="ctag">${k + 1} / ${items.length}</div><p class="cen">${esc(it.w)}</p><div id="vmean"></div></div>
+      <div class="ctrl" id="vctl"><div class="stack">${LV.map(([l, c], i) => `<button class="btn ${c}" data-lv="${i}">${l}</button>`).join('')}</div>
       ${k ? '<button class="link" id="vback" style="margin-top:10px">ひとつ戻る</button>' : ''}</div>`;
-    $('.ctrl', box).onclick = (e) => {
+    $('#vctl').onclick = (e) => {
       if (e.target.id === 'vback') { k--; ans.pop(); step(); return; }
-      const b = e.target.closest('[data-y]'); if (!b) return;
-      ans.push(+b.dataset.y); k++; step();
+      const b = e.target.closest('[data-lv]'); if (!b) return;
+      const lv = +b.dataset.lv;
+      if (lv < 2) { ans.push({ lv, ok: false }); k++; step(); return; }
+      // show the meaning, then the user confirms
+      if (it.b === 'x') {
+        $('#vmean').innerHTML = '<p class="ngc">これは実在しない語です（当て推量の補正用）</p>';
+        $('#vctl').innerHTML = '<button class="btn wide" id="vnext">次へ</button>';
+        $('#vnext').onclick = () => { ans.push({ lv, ok: false, fa: true }); k++; step(); };
+        return;
+      }
+      $('#vmean').innerHTML = `${it.ipa ? `<p class="ipa">/${esc(it.ipa)}/</p>` : ''}<p class="cans">${esc(it.m || '（意味データなし）')}</p><p class="muted small">思っていた意味と合っていましたか？</p>`;
+      speak(it.w, s.ttsRate);
+      $('#vctl').innerHTML = `<div class="grid3"><button class="btn r1" data-ok="0">違った</button><button class="btn r2" data-ok="1">だいたい合っていた</button><button class="btn r3" data-ok="2">合っていた</button></div>`;
+      $('#vctl').onclick = (ev) => {
+        const o = ev.target.closest('[data-ok]'); if (!o) return;
+        const ok = +o.dataset.ok;
+        ans.push({ lv: ok === 0 ? 1 : ok === 1 ? Math.min(lv, 2) : lv, ok: ok > 0, claimed: lv }); k++; step();
+      };
     };
   };
   const finish = async () => {
-    const ps = items.map((it, i) => ({ ...it, y: ans[i] })).filter((x) => x.b === 'x');
-    const fa = ps.filter((x) => x.y).length; const f = fa / ps.length;
+    const rows = items.map((it, i) => ({ ...it, ...ans[i] }));
+    const ps = rows.filter((x) => x.b === 'x');
+    const fa = ps.filter((x) => x.lv >= 2).length; const f = fa / ps.length;
+    const corr = (h) => (f >= 1 ? 0 : Math.max(0, (h - f) / (1 - f)));
     const res = bs.map((b) => {
-      const xs = items.map((it, i) => ({ ...it, y: ans[i] })).filter((x) => x.b === b.id);
-      const h = xs.filter((x) => x.y).length / xs.length;
-      const adj = f >= 1 ? 0 : Math.max(0, (h - f) / (1 - f));
-      return { id: b.id, name: b.name, size: b.words.length, pct: Math.round(adj * 100), est: Math.round(adj * b.words.length) };
+      const xs = rows.filter((x) => x.b === b.id); const n = xs.length;
+      const known = xs.filter((x) => x.ok && x.lv >= 2).length / n; // meaning confirmed
+      const use = xs.filter((x) => x.ok && x.lv >= 4).length / n;
+      const seen = xs.filter((x) => x.lv >= 1).length / n;
+      const adj = corr(known);
+      return { id: b.id, name: b.name, size: b.words.length, pct: Math.round(adj * 100), est: Math.round(adj * b.words.length), use: Math.round(Math.min(adj, corr(use)) * 100), seen: Math.round(seen * 100) };
     });
-    const t = { id: uid(), type: 'vtest', at: Date.now(), bands: res, fa, nPseudo: ps.length };
+    const real = rows.filter((x) => x.b !== 'x');
+    const wrong = real.filter((x) => x.claimed >= 2 && !x.ok).length;
+    const t = { id: uid(), type: 'vtest', v: 2, at: Date.now(), bands: res, fa, nPseudo: ps.length, overclaim: wrong };
     await put('notes', t);
+    const toKnow = real.filter((x) => x.ok && x.lv >= 3);
+    const toLearn = real.filter((x) => !x.ok || x.lv < 3);
     box.innerHTML = `<section class="pad"><h2>結果</h2>
-      <table class="tbl"><thead><tr><th>レベル</th><th class="num">推定の既知率</th><th class="num">推定語数</th></tr></thead><tbody>${res.map((r) => `<tr><td>${esc(r.name)}</td><td class="num">${r.pct}%</td><td class="num">${r.est} / ${r.size}</td></tr>`).join('')}</tbody></table>
-      <p class="small">実在しない語に「知っている」と答えた数：${fa} / ${ps.length}${fa >= 4 ? '（多めです。迷ったら「知らない」を選ぶと推定が正確になります）' : ''}</p>
-      <p class="muted small">1レベル10語の抜き取りなので、1回の結果は±15%前後ぶれます（10語の正誤を二項分布とみたときの標準誤差。既知率50%で約16%）。同じ方法で月1回続けて、傾向を見てください。既知率が80%未満のレベルが、単語コースで優先して仕分けるところです。</p>
-      <a class="btn" href="#measure">戻る</a></section>`;
+      <table class="tbl"><thead><tr><th>レベル</th><th class="num">意味が分かる</th><th class="num">使える</th><th class="num">見たことはある</th></tr></thead><tbody>${res.map((r) => `<tr><td>${esc(r.name)}</td><td class="num">${r.pct}%<br><small class="muted">約${r.est}/${r.size}語</small></td><td class="num">${r.use}%</td><td class="num">${r.seen}%</td></tr>`).join('')}</tbody></table>
+      <p class="small">「意味が分かる」は、意味を見て合っていた語の割合です（実在しない語への反応 ${fa}/${ps.length} で補正）。「知っているつもりで違った」語：${wrong}語。</p>
+      <p class="muted small">1レベル10語の抜き取りなので、1回の結果は±15%前後ぶれます（10語の正誤を二項分布とみたときの標準誤差。既知率50%で約16%）。同じ方法で月1回続けて、傾向を見てください。</p>
+      <h3>仕分け</h3>
+      <label class="chk"><input type="checkbox" id="vk" checked> 意味を知っていて合っていた ${toKnow.length}語を「知っている語」にする</label>
+      <label class="chk"><input type="checkbox" id="vl" checked> 知らなかった・違った・あいまいな ${toLearn.length}語を復習に入れる</label>
+      <details><summary>語の一覧</summary><ul class="list">${real.map((x) => `<li><div class="grow"><b>${esc(x.w)}</b> <span class="small">${esc(x.m || '')}</span></div><span class="tag">${esc(LV[x.lv][0])}${x.claimed >= 2 && !x.ok ? '（違った）' : ''}</span></li>`).join('')}</ul></details>
+      <div class="row wrap" style="margin-top:10px"><button class="btn" id="vapply">仕分けて終わる</button><a class="btn ghost" href="#measure">仕分けずに戻る</a></div></section>`;
+    $('#vapply').onclick = async () => {
+      if ($('#vk').checked) await markKnown(toKnow.map((x) => x.w));
+      if ($('#vl').checked) {
+        const wm = await wordMap(); const cards = await all('cards'); const have = new Set(cards.map((c) => c.wordKey).filter(Boolean));
+        for (const x of toLearn) {
+          if (wm.get(x.w)?.status === 'known' && x.ok) continue;
+          await saveWord({ ...(wm.get(x.w) || { key: x.w, addedAt: Date.now(), contexts: [] }), w: x.w, status: 'learning', cls: x.b === 'aw' ? 'B' : 'D', meaning: x.m || '' });
+          if (!have.has(x.w)) await addCard({ kind: 'en2ja', en: x.w, ja: x.m || '', ipa: x.ipa, wordKey: x.w, deck: 'vtest' });
+        }
+      }
+      toast('仕分けました'); location.hash = '#measure';
+    };
   };
   step();
 }

@@ -4,7 +4,7 @@ import { wordMap, saveWord } from './words.js';
 import { $, esc, setTitle, speak, toast, fmtClock } from './ui.js';
 import { DECKS } from './decks.js';
 import { diffHtml } from './write.js';
-const DECKNAME = { ...Object.fromEntries(DECKS.map((d) => [d.id, d.name])), academic: '学術表現', grammar: '文法', idioms: 'イディオム', roleplay: '会話', roots: '語根', er: '救急の英語', write: '英作文の直し',
+const DECKNAME = { ...Object.fromEntries(DECKS.map((d) => [d.id, d.name])), academic: '学術表現', grammar: '文法', idioms: 'イディオム', roleplay: '会話', roots: '語根', er: '救急の英語', write: '英作文の直し', vtest: '語彙測定',
   'c-ngsl': '基礎語', 'c-tsl': 'TOEIC', 'c-bsl': 'ビジネス', 'c-nawl': '学術語', 'c-adv': '上級語彙' };
 export const tagOf = (c) => DECKNAME[c.deck] || (c.kind === 'cloze' ? '穴埋め' : c.kind === 'sent' ? '構文' : c.kind === 'ja2en' ? '和→英' : c.wordKey ? '単語' : '学術表現');
 

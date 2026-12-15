@@ -12,6 +12,7 @@ import { renderTalk, leaveTalk } from './talk.js';
 import { renderStats, activity, streak } from './stats.js';
 import { clientId, signIn, signedIn, sync } from './sync.js';
 import { menuGrid, buildPlan, markVisit } from './menu.js';
+import { renderHelp } from './help.js';
 import { renderLearn, renderCourses, renderCourse, renderGrammar, renderGram, renderIdioms, renderPack, renderEr, renderDictation } from './learn.js';
 import { renderRoleplay, renderRp, renderPron, stopListening } from './speak.js';
 import { CATS, fetchArticle, fileToDoc } from './importers.js';
@@ -25,7 +26,7 @@ const pct = (x) => `${Math.round(x * 100)}%`;
 
 async function home() {
   const cid = await clientId();
-  setTitle('論文で英語', `${cid ? '<button class="icon-btn" id="syncb" aria-label="同期">⟳</button>' : ''}<a class="icon-btn" href="#settings" aria-label="設定">⚙</a>`);
+  setTitle('論文で英語', `${cid ? '<button class="icon-btn" id="syncb" aria-label="同期">⟳</button>' : ''}<a class="icon-btn" href="#help" aria-label="使い方・ヘルプ">?</a><a class="icon-btn" href="#settings" aria-label="設定">⚙</a>`);
   $('#syncb') && ($('#syncb').onclick = () => doSync(true));
   const { due, fresh, total } = await queue();
   const { days } = await activity();
@@ -49,6 +50,7 @@ async function home() {
     <ol class="steps" id="steps"></ol>
     <a class="btn big wide" id="go" href="#review">すぐ始める</a>
   </section>
+  ${total === 0 && cid ? `<div class="note warn">データが空です。以前このアプリを使っていて同期を設定していた場合は、<button class="link" id="syncnow">今すぐ同期</button>で戻せます。<a href="#help-trouble">データが見えないとき</a></div>` : ''}
   ${needBackup ? `<div class="note warn">前回のバックアップから7日以上たっています。<a href="#settings">設定</a>から書き出してください。</div>` : ''}
   ${menuGrid()}
   ${total === 0 ? `<section class="pad"><details class="note" open style="margin:0"><summary><b>はじめに</b></summary><ol>
@@ -67,6 +69,9 @@ async function home() {
     $('#go').classList.toggle('ghost', !next);
     $('#swap') && ($('#swap').onclick = async () => { offset++; await setMeta('planOffset', { day: dayKey(), n: offset }); draw(); });
   };
+  $('#syncnow') && ($('#syncnow').onclick = () => doSync(true));
+  const lastSync = await getMeta('lastSync', 0);
+  view.insertAdjacentHTML('beforeend', `<p class="pad muted small center">データの保護：${cid ? `同期 ${lastSync ? fmtDate(lastSync) : '未実行'}` : '同期なし'}・バックアップ ${lastBackup ? fmtDate(lastBackup) : 'なし'}　<a href="#help-data">データの守り方</a></p>`);
   $$('input[name=mins]').forEach((r) => (r.onchange = async () => { await setMeta('homeMins', +r.value); draw(); }));
   await draw();
   $('#seed') && ($('#seed').onclick = seedBasic);
@@ -219,6 +224,10 @@ async function settingsView() {
     <div class="row wrap"><button class="btn" id="exp">バックアップを書き出す</button><label class="btn ghost file">復元する<input type="file" id="imp" accept="application/json" hidden></label></div>
     <button class="btn ghost" id="anki">Anki用CSVを書き出す</button>
     ${persisted ? '' : '<button class="btn ghost" id="pers">保存領域の保護を申請する</button>'}
+    <h2 style="margin-top:12px">オフライン</h2>
+    <p class="muted small">英英辞典（WordNet）と医学用語の定義（MeSH）は、調べた文字の分だけ端末に保存されます。電波のない所でも全部使いたいときはダウンロードしてください（約37MB）。</p>
+    <button class="btn ghost" id="dlall">辞書をオフライン用にダウンロード</button><p class="muted small" id="dlmsg"></p>
+    <p><a href="#help">使い方・ヘルプ</a></p>
     <p class="muted small">録音はバックアップに含まれません。辞書データ：EJDict（パブリックドメイン）、WordNet 3.1（Princeton）、MeSH 2026（NLM）。<a href="DATA-LICENSES.txt" target="_blank" rel="noopener">データの出典とライセンス</a></p>
   </section>`;
   const save = async () => setMeta('settings', { newPerDay: +$('#npd').value, retention: +$('#ret').value, ttsRate: +$('#tts').value, hlNew: $('#hln').checked, autoKnown: $('#ak').checked });
@@ -244,6 +253,18 @@ async function settingsView() {
       : c.kind === 'ja2en' ? [c.ja, c.en] : c.kind === 'en2ja' ? [c.en, `${c.ja}<br>${c.ex || ''}`] : c.kind === 'mcq' ? [`${c.q}<br>${c.choices.join(' / ')}`, `${c.choices[c.ans]}<br>${c.expl || ''}`] : c.kind === 'fix' ? [c.orig, c.fixed] : [c.sent, c.note || '']);
     download(`eigo-anki-${dayKey()}.csv`, '﻿' + rows.map((r) => r.map(q).join(',')).join('\n'), 'text/csv');
   };
+  $('#dlall').onclick = async () => {
+    if (!('caches' in window)) return toast('このブラウザはオフライン保存に対応していません');
+    if (!navigator.onLine) return toast('オフラインです。電波のある所で行ってください');
+    const files = ['wn', 'mesh'].flatMap((d) => [...'abcdefghijklmnopqrstuvwxyz_'].map((c) => `${d}/${c}.json`));
+    const cache = await caches.open('dict-shards'); let n = 0, fail = 0;
+    for (const f of files) {
+      const url = new URL(f, location.href).href;
+      try { if (!(await cache.match(url))) { const r = await fetch(url); if (r.ok) await cache.put(url, r); else if (r.status !== 404) fail++; } } catch { fail++; }
+      $('#dlmsg').textContent = `ダウンロード中… ${++n}/${files.length}`;
+    }
+    $('#dlmsg').textContent = fail ? `${fail}個のファイルを保存できませんでした。もう一度押すと続きから保存します` : '辞書をオフライン用に保存しました';
+  };
   $('#pers') && ($('#pers').onclick = async () => { const ok = await navigator.storage?.persist?.(); toast(ok ? '保護が有効になりました' : 'ブラウザに許可されませんでした。ホーム画面に追加すると許可されやすくなります'); settingsView(); });
 }
 
@@ -267,7 +288,7 @@ async function route() {
   if (leave) { leave(); leave = null; }
   const h = location.hash.slice(1) || 'home';
   const LEARN = ['learn', 'talk', 'words', 'courses', 'grammar', 'idioms', 'roots', 'er', 'dict', 'roleplay', 'pron', 'write', 'measure', 'listen'];
-  const tab = h.startsWith('read-') ? 'library' : h === 'quick' ? 'review' : h === 'settings' ? 'home' : LEARN.includes(h) || /^(course|gram|rp|write|pod)-/.test(h) ? 'learn' : h;
+  const tab = h.startsWith('read-') ? 'library' : h === 'quick' ? 'review' : h === 'settings' || h.startsWith('help') ? 'home' : LEARN.includes(h) || /^(course|gram|rp|write|pod)-/.test(h) ? 'learn' : h;
   $$('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.t === tab));
   document.body.classList.toggle('reading', h.startsWith('read-'));
   window.scrollTo(0, 0);
@@ -298,6 +319,7 @@ async function route() {
     else if (h.startsWith('rp-')) { await renderRp(view, h.slice(3)); leave = stopListening; }
     else if (h === 'pron') { await renderPron(view); leave = stopListening; }
     else if (h === 'settings') await settingsView();
+    else if (h === 'help' || h.startsWith('help-')) await renderHelp(view, h.slice(5));
     else await home();
     markVisit(h);
   } catch (err) {
@@ -310,5 +332,10 @@ $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') clos
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeSheet(); closeModal(); } });
 document.addEventListener('click', (e) => { const s = $('#sheet'); if (!s.hidden && !s.contains(e.target) && !e.target.closest('.w')) closeSheet(); }, true);
 takeShare();
+// offline indicator
+const netUi = () => { $('#net').hidden = navigator.onLine; document.body.classList.toggle('offline', !navigator.onLine); };
+window.addEventListener('online', netUi); window.addEventListener('offline', netUi); netUi();
+// ask the browser not to evict our data (Chrome grants this silently for installed / engaged sites)
+(async () => { try { if (navigator.storage?.persist && !(await navigator.storage.persisted())) await navigator.storage.persist(); } catch {} })();
 loadDict();
 route();

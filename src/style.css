@@ -183,3 +183,8 @@ mark{background:#f2a54166;color:inherit;border-radius:3px;padding:0 2px}
 .mtile b{font-size:14.5px}.mtile small{font-size:11.5px;color:var(--muted);line-height:1.35}
 .mtile:focus-visible,.steps a:focus-visible{outline:3px solid var(--warm);outline-offset:2px}
 .seg.mins label{flex:none}.seg.mins span{white-space:nowrap}
+/* help & offline */
+#net{position:sticky;top:52px;z-index:5;background:#8a6d1f;color:#fff;font-size:13px;padding:6px 16px;text-align:center}
+.help .hsec{margin:18px 0;scroll-margin-top:70px}.help .hsec h2{border-bottom:1px solid var(--line);padding-bottom:4px}
+.help li{margin:4px 0}.help details{margin:8px 0}.help code{font-size:13px;background:var(--line);padding:1px 4px;border-radius:4px}
+.help nav.chips a{text-decoration:none}

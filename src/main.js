@@ -37,7 +37,7 @@ async function home() {
   const needBackup = total2 > 20 && Date.now() - lastBackup > 7 * 86400000;
   const lastMeasure = Math.max(0, ...(await all('sessions')).filter((x) => x.monthly).map((x) => x.end), ...(await all('notes')).filter((n) => n.type === 'vtest').map((n) => n.at));
   const needMeasure = total2 > 30 && Date.now() - lastMeasure > 28 * 86400000;
-  const mins = await getMeta('homeMins', 15);
+  const mins = await getMeta('homeMins', 15); const lastSync0 = await getMeta('lastSync', 0);
   const po = await getMeta('planOffset', {}); let offset = po.day === dayKey() ? po.n : 0;
   view.innerHTML = `
   <section class="hero hero2">
@@ -50,6 +50,7 @@ async function home() {
     <ol class="steps" id="steps"></ol>
     <a class="btn big wide" id="go" href="#review">すぐ始める</a>
   </section>
+  ${cid && total > 0 && Date.now() - lastSync0 > 24 * 3600000 ? `<div class="note warn">最後の同期から${lastSync0 ? Math.floor((Date.now() - lastSync0) / 86400000) + '日' : 'まだ一度も'}たっています。<button class="link" id="syncnow2">今すぐ同期</button></div>` : ''}
   ${total === 0 && cid ? `<div class="note warn">データが空です。以前このアプリを使っていて同期を設定していた場合は、<button class="link" id="syncnow">今すぐ同期</button>で戻せます。<a href="#help-trouble">データが見えないとき</a></div>` : ''}
   ${needBackup ? `<div class="note warn">前回のバックアップから7日以上たっています。<a href="#settings">設定</a>から書き出してください。</div>` : ''}
   ${menuGrid()}
@@ -70,6 +71,7 @@ async function home() {
     $('#swap') && ($('#swap').onclick = async () => { offset++; await setMeta('planOffset', { day: dayKey(), n: offset }); draw(); });
   };
   $('#syncnow') && ($('#syncnow').onclick = () => doSync(true));
+  $('#syncnow2') && ($('#syncnow2').onclick = () => doSync(true));
   const lastSync = await getMeta('lastSync', 0);
   view.insertAdjacentHTML('beforeend', `<p class="pad muted small center">データの保護：${cid ? `同期 ${lastSync ? fmtDate(lastSync) : '未実行'}` : '同期なし'}・バックアップ ${lastBackup ? fmtDate(lastBackup) : 'なし'}　<a href="#help-data">データの守り方</a></p>`);
   $$('input[name=mins]').forEach((r) => (r.onchange = async () => { await setMeta('homeMins', +r.value); draw(); }));
@@ -215,6 +217,7 @@ async function settingsView() {
     <h2>同期（Googleドライブ）</h2>
     <p class="muted">スマホとPCで同じデータを使えます。自分のGoogleドライブの、このアプリ専用の非公開領域に保存します。論文PDFと録音は同期しません。前回の同期：${lastSync ? fmtDate(lastSync) + ' ' + new Date(lastSync).toTimeString().slice(0, 5) : 'なし'}</p>
     <label class="fld">GoogleのクライアントID<input id="gcid" value="${esc(cid)}" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off"></label>
+    <label class="chk"><input type="checkbox" id="asy" ${s.autoSync !== false ? 'checked' : ''}> 自動で同期する（前回から3時間以上たっていたら、起動後の最初のタップでログインし直して同期。ログイン画面が一瞬出ることがあります。開いている間は10分ごと・閉じるときにも同期）</label>
     <button class="btn" id="syncs">今すぐ同期する</button>
   </section>
   <section class="pad stack">
@@ -230,10 +233,10 @@ async function settingsView() {
     <p><a href="#help">使い方・ヘルプ</a></p>
     <p class="muted small">録音はバックアップに含まれません。辞書データ：EJDict（パブリックドメイン）、WordNet 3.1（Princeton）、MeSH 2026（NLM）。<a href="DATA-LICENSES.txt" target="_blank" rel="noopener">データの出典とライセンス</a></p>
   </section>`;
-  const save = async () => setMeta('settings', { newPerDay: +$('#npd').value, retention: +$('#ret').value, ttsRate: +$('#tts').value, hlNew: $('#hln').checked, autoKnown: $('#ak').checked });
+  const save = async () => setMeta('settings', { newPerDay: +$('#npd').value, retention: +$('#ret').value, ttsRate: +$('#tts').value, hlNew: $('#hln').checked, autoKnown: $('#ak').checked, autoSync: $('#asy').checked });
   $('#gcid').onchange = async (e) => { await setMeta('gClientId', e.target.value.trim()); toast('クライアントIDを保存しました'); };
   $('#syncs').onclick = async () => { await setMeta('gClientId', $('#gcid').value.trim()); await doSync(true); };
-  $$('#view input, #view select').forEach((el) => !['imp', 'wpdf', 'gcid'].includes(el.id) && (el.onchange = () => save().then(() => toast('保存しました'))));
+  $$('#view input, #view select').forEach((el) => !['imp', 'wpdf', 'gcid', 'pcat'].includes(el.id) && (el.onchange = () => save().then(() => toast('保存しました'))));
   $('#seed2').onclick = seedBasic; $('#pack2').onclick = addPack;
   $('#exp').onclick = async () => {
     const data = await exportAll({ withPdf: $('#wpdf').checked });
@@ -269,17 +272,28 @@ async function settingsView() {
 }
 
 let syncing = false;
-async function doSync(interactive) {
+async function doSync(interactive, auto = false) {
   if (syncing) return; syncing = true;
   try {
-    if (!signedIn()) { if (!interactive) return; await signIn(); }
+    if (!signedIn()) { if (!interactive && !auto) return; await signIn(); }
     if (interactive) toast('同期中…', 8000);
     const r = await sync();
     if (interactive || r.pulled) toast(r.pulled ? `同期しました（${r.pulled}件を取り込み）` : '同期しました');
-    if (r.pulled && !location.hash.startsWith('#read-') && location.hash !== '#review' && location.hash !== '#quick') route();
-  } catch (err) { if (interactive) toast(err.message || String(err), 5000); console.warn(err); }
+    if (r.pulled && ['', '#home', '#library', '#stats', '#learn', '#words', '#settings'].includes(location.hash)) route();
+  } catch (err) { if (interactive || auto) toast(auto ? `自動同期できませんでした：${err.message || err}` : err.message || String(err), 5000); console.warn(err); }
   finally { syncing = false; }
 }
+// Google's sign-in lasts about an hour. The first tap after opening the app signs in again
+// (a popup may flash; it needs a tap because browsers block popups otherwise) when the last sync is old.
+let tapSynced = false;
+document.addEventListener('pointerdown', async () => {
+  if (tapSynced) return; tapSynced = true;
+  if (!navigator.onLine || signedIn()) return;
+  const [cid, s, last] = await Promise.all([clientId(), settings(), getMeta('lastSync', 0)]);
+  if (!cid || s.autoSync === false || Date.now() - last < 3 * 3600000) return;
+  doSync(false, true);
+}, { capture: true });
+setInterval(() => { if (signedIn() && !document.hidden && navigator.onLine) doSync(false); }, 10 * 60000);
 document.addEventListener('visibilitychange', () => { if (document.hidden && signedIn()) doSync(false); });
 
 let leave = null;

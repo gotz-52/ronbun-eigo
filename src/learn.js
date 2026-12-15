@@ -17,6 +17,7 @@ export function loadCourses() {
 }
 const back = (href, label = '学ぶ') => `<a class="btn sm ghost topb" href="${href}">‹ ${label}</a>`;
 const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const SORT_LV = [['知らない', 'r1'], ['見たことはある', 'r2'], ['なんとなく分かる', 'ghost'], ['意味を知っている', 'r3'], ['使い方も分かる', 'r4']];
 const CLS_OF = { nawl: 'B', adv: 'D', ngsl: 'D', tsl: 'D', bsl: 'D' };
 
 // ---------- hub ----------
@@ -31,7 +32,7 @@ export async function renderCourses(view) {
   view.innerHTML = '<p class="pad muted">読み込み中…</p>';
   const courses = await loadCourses(); const wm = await wordMap();
   const best = await getMeta('courseBest', {});
-  view.innerHTML = `<section class="pad"><p class="muted small">「仕分け」で知っている語と知らない語を分け、知らない語だけを復習に入れます。4択テストで定着度を測れます。</p>
+  view.innerHTML = `<section class="pad"><p class="muted small">「仕分け」では知っている度合いを5段階で選び、意味を見て確かめます。合っていた語は既知に、知らない・一部だけ・あいまいな語は復習に入ります。4択テストで定着度を測れます。</p>
   <ul class="list">${courses.map((c) => {
     const st = c.words.reduce((a, w) => { const s = wm.get(w[0])?.status; a[s || 'new']++; return a; }, { known: 0, learning: 0, new: 0 });
     const pk = Math.round((st.known / c.words.length) * 100);
@@ -56,19 +57,29 @@ export async function renderCourse(view, id) {
   const sortMode = () => {
     if (i >= todo.length) { body.innerHTML = `<div class="pad empty"><p class="big">このコースは仕分け済みです</p><p>4択テストで定着度を確かめられます。</p></div>`; return; }
     const w = todo[i];
-    body.innerHTML = `<div class="card sortc"><div class="ctag">残り ${todo.length - i}語 · 今回 知ってる${nKnown}・知らない${nNew}</div>
+    body.innerHTML = `<div class="card sortc"><div class="ctag">残り ${todo.length - i}語 · 今回 既知${nKnown}・復習へ${nNew}</div>
       <p class="cen">${esc(w[0])}</p><p class="ipa">${esc(w[2] ? `/${w[2]}/` : '')} <button class="btn sm ghost" id="say">🔊</button></p>
-      <p class="cans" id="mean" hidden>${esc(w[1])}</p></div>
-      <div class="ctrl"><div class="grid3"><button class="btn r1" data-a="no">知らない</button><button class="btn ghost" data-a="peek">意味を見る</button><button class="btn r3" data-a="yes">知ってる</button></div></div>`;
+      <div id="mean" hidden><p class="cans">${esc(w[1])}</p><p class="muted small" id="mq">思っていた意味と比べてください</p></div></div>
+      <div class="ctrl" id="sctl"><div class="stack">${SORT_LV.map(([l, c], k) => `<button class="btn ${c}" data-lv="${k}">${l}</button>`).join('')}</div></div>`;
     speak(w[0], s.ttsRate);
     $('#say').onclick = () => speak(w[0], s.ttsRate);
-    $('.ctrl', body).onclick = async (e) => {
-      const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
-      if (a === 'peek') { $('#mean').hidden = false; return; }
-      if (a === 'yes') { await markKnown([w[0]]); nKnown++; }
-      else { await saveWord({ key: w[0], w: w[0], status: 'learning', cls: CLS_OF[id] || 'D', meaning: w[1], addedAt: Date.now(), contexts: [] });
-        await addCard({ kind: 'en2ja', en: w[0], ja: w[1], ipa: w[2], wordKey: w[0], deck: 'c-' + id }); nNew++; }
-      i++; sortMode();
+    const learn = async (lv, note) => {
+      await saveWord({ ...(wm.get(w[0]) || { key: w[0], addedAt: Date.now(), contexts: [] }), w: w[0], status: 'learning', cls: CLS_OF[id] || 'D', meaning: w[1], level: lv, note });
+      await addCard({ kind: 'en2ja', en: w[0], ja: w[1], ipa: w[2], wordKey: w[0], deck: 'c-' + id }); nNew++;
+    };
+    const next = () => { i++; sortMode(); };
+    $('#sctl').onclick = async (e) => {
+      const b = e.target.closest('[data-lv]'); if (!b) return;
+      const lv = +b.dataset.lv;
+      if (lv === 0 || lv === 1) { $('#mean').hidden = false; $('#mq').textContent = lv ? '見たことはある → 復習に入れます' : '知らない → 復習に入れます'; await learn(lv); $('#sctl').innerHTML = '<button class="btn wide" id="snx">次へ</button>'; $('#snx').onclick = next; return; }
+      $('#mean').hidden = false;
+      $('#sctl').innerHTML = `<p class="small center" style="margin:0 0 8px">思っていた意味と比べると？</p><div class="grid3"><button class="btn r1" data-ok="0">違った</button><button class="btn r2" data-ok="1">一部だけ合っていた</button><button class="btn r3" data-ok="2">合っていた</button></div>`;
+      $('#sctl').onclick = async (ev) => {
+        const o = ev.target.closest('[data-ok]'); if (!o) return; const ok = +o.dataset.ok;
+        if (ok === 2 && lv >= 3) { await markKnown([w[0]]); const x = (await wordMap()).get(w[0]); if (x) { x.level = lv; await saveWord(x); } nKnown++; }
+        else await learn(ok === 0 ? 1 : 2, ok === 1 ? '一部の意味だけ知っていた' : lv === 2 && ok === 2 ? 'なんとなく分かっていた' : '');
+        next();
+      };
     };
   };
   const quizMode = () => runQuiz(body, shuffle(c.words).slice(0, 10).map((w) => ({ q: w[0], sub: w[2] ? `/${w[2]}/` : '', a: w[1], say: w[0] })),

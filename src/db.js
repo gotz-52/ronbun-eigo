@@ -36,7 +36,7 @@ export async function del(store, key) {
 export async function getMeta(k, def) { const v = await get('meta', k); return v === undefined ? def : v; }
 export async function setMeta(k, v) { if (k === 'settings') await put('meta', Date.now(), 'settingsU'); return put('meta', v, k); }
 
-export const DEFAULTS = { newPerDay: 15, retention: 0.9, ttsRate: 0.9, hlNew: true, autoKnown: true };
+export const DEFAULTS = { newPerDay: 15, retention: 0.9, ttsRate: 0.9, hlNew: true, autoKnown: true, autoSync: true };
 export async function settings() { return { ...DEFAULTS, ...(await getMeta('settings', {})) }; }
 
 export async function putMany(store, vals) {

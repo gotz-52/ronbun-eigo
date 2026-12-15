@@ -3,10 +3,12 @@ import { all, get, put, del, uid, getMeta, setMeta } from './db.js';
 import { countWords } from './text.js';
 import { coverage } from './words.js';
 import { parseFeed, fetchText, parseCuesTimed, parseSubtitles } from './importers.js';
-import { $, $$, esc, setTitle, toast, confirmBox, fmtDate, fmtClock } from './ui.js';
+import { $, $$, esc, setTitle, toast, confirmBox, fmtDate, fmtClock, modal, closeModal } from './ui.js';
 
 const back = (h = '#learn', l = '学ぶ') => `<a class="btn sm ghost topb" href="${h}">‹ ${l}</a>`;
 let P = null; // current player state
+let podCat = 'all';
+document.addEventListener('visibilitychange', () => { if (document.hidden && P) P.flush(); });
 export function leaveListen() {
   if (!P) return; const p = P; P = null;
   clearInterval(p.h); try { p.audio.pause(); } catch {}
@@ -37,6 +39,9 @@ async function subscribe(feed, hint = {}) {
 export async function renderListen(view) {
   setTitle('リスニング', back());
   const pods = (await all('notes')).filter((n) => n.type === 'pod').sort((a, b) => (b.lastAt || b.fetchedAt) - (a.lastAt || a.fetchedAt));
+  const cats = [...new Set(pods.map((p) => p.cat).filter(Boolean))].sort();
+  const shown = podCat === 'all' ? pods : pods.filter((p) => (p.cat || '') === (podCat === 'none' ? '' : podCat));
+  const hist = pods.flatMap((p) => Object.entries(p.hist || {}).map(([id, h]) => ({ ...h, id, pod: p }))).sort((a, b) => (b.last || 0) - (a.last || 0)).slice(0, 30);
   const useReader = await getMeta('useReader', false);
   view.innerHTML = `<section class="pad">
     <h2>ポッドキャスト</h2>
@@ -46,7 +51,11 @@ export async function renderListen(view) {
     <details><summary>RSSのURLで登録する</summary><form id="pff" class="row"><input id="pfu" type="url" placeholder="https://…/feed.xml" required><button class="btn">登録</button></form></details>
     <label class="chk small"><input type="checkbox" id="rdr2" ${useReader ? 'checked' : ''}> 直接読めないRSSは読み取りサービス（r.jina.ai）を使う（URLが外部に送られます）</label>
     <p id="pmsg" class="muted small" role="status"></p>
-    <ul class="list">${pods.map((p) => `<li><a class="grow" href="#pod-${p.id}"><div class="dt">${esc(p.title)}</div><div class="muted small">${p.episodes.length}話 · 最新 ${p.episodes[0]?.date ? fmtDate(p.episodes[0].date) : '–'}</div></a><button class="x" data-del="${p.id}" aria-label="登録解除">×</button></li>`).join('') || '<li class="muted">登録した番組はまだありません</li>'}</ul>
+    <h3>登録した番組</h3>
+    ${pods.length ? `<div class="chips" id="pcats"><button class="chip ${podCat === 'all' ? 'on' : ''}" data-c="all">すべて ${pods.length}</button>${cats.map((c) => `<button class="chip ${podCat === c ? 'on' : ''}" data-c="${esc(c)}">${esc(c)} ${pods.filter((p) => p.cat === c).length}</button>`).join('')}${pods.some((p) => !p.cat) && cats.length ? `<button class="chip ${podCat === 'none' ? 'on' : ''}" data-c="none">未分類</button>` : ''}</div>` : ''}
+    <ul class="list">${shown.map((p) => `<li><a class="grow" href="#pod-${p.id}"><div class="dt">${esc(p.title)}</div><div class="muted small">${p.cat ? `<span class="ktag">${esc(p.cat)}</span> ` : ''}${p.episodes.length}話 · 最新 ${p.episodes[0]?.date ? fmtDate(p.episodes[0].date) : '–'} · 聞いた ${Object.keys(p.hist || {}).length}話</div></a><button class="btn sm ghost" data-cat="${p.id}">分類</button><button class="x" data-del="${p.id}" aria-label="登録解除">×</button></li>`).join('') || '<li class="muted">登録した番組はまだありません</li>'}</ul>
+    <datalist id="catlist">${['医学・救急', '医学ニュース', '英語学習', 'ニュース', '雑談・カルチャー', ...cats].filter((v, i, a) => a.indexOf(v) === i).map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
+    ${hist.length ? `<h3>視聴履歴</h3><ul class="list">${hist.map((h) => `<li><a class="grow" href="#pod-${h.pod.id}"><div>${h.done ? '✓ ' : ''}${esc(h.title)}</div><div class="muted small">${esc(h.pod.title)} · ${fmtDate(h.last)}に聞いた · 合計 ${fmtClock((h.sec || 0) * 1000)}${!h.done && h.pod.pos?.[h.id] ? ` · 続き ${fmtClock(h.pod.pos[h.id] * 1000)}` : ''}</div></a></li>`).join('')}</ul>` : ''}
   </section>
   <section class="pad"><h2>手元の音声ファイル</h2>
     <p class="muted small">mp3などの音声と、あれば字幕（.vtt / .srt）を選ぶと、字幕を見ながら聞けます。字幕は読み物としても保存できます。</p>
@@ -70,6 +79,12 @@ export async function renderListen(view) {
     } catch (err) { $('#psr').innerHTML = `<p class="ngc">${esc(err.message)}</p>`; }
   };
   $('#pff').onsubmit = async (e) => { e.preventDefault(); msg('読み込み中…'); try { const p = await subscribe($('#pfu').value.trim()); location.hash = '#pod-' + p.id; } catch (err) { msg(err.message); } };
+  $('#pcats') && ($('#pcats').onclick = (e) => { const b = e.target.closest('[data-c]'); if (b) { podCat = b.dataset.c; renderListen(view); } });
+  $$('[data-cat]').forEach((b) => (b.onclick = async () => {
+    const p = pods.find((x) => x.id === b.dataset.cat);
+    const box = modal(`<h3>分類</h3><p class="muted small">${esc(p.title)}</p><input id="pcat" list="catlist2" value="${esc(p.cat || '')}" placeholder="例：医学・救急"><datalist id="catlist2">${$('#catlist').innerHTML}</datalist><div class="row end" style="margin-top:10px"><button class="btn ghost" data-a="n">やめる</button><button class="btn" data-a="y">保存</button></div>`);
+    box.onclick = async (e) => { const a = e.target.dataset.a; if (!a) return; if (a === 'y') { p.cat = $('#pcat', box).value.trim(); await put('notes', p); } closeModal(); renderListen(view); };
+  }));
   $$('[data-del]').forEach((b) => (b.onclick = async () => { if (await confirmBox('この番組の登録を解除しますか', '解除')) { await del('notes', b.dataset.del); renderListen(view); } }));
   let audioFile = null, subText = '';
   const local = async () => {
@@ -96,7 +111,13 @@ export async function renderPod(view, id) {
     p.lastAt = Date.now(); await put('notes', p);
     player($('#pp'), { src: ep.url, title: ep.title, dur: ep.dur ? fmtDur(ep.dur) : '', offs: p.offs?.[ep.id] || null,
       saveOffs: async (anchors) => { const cur = (await get('notes', p.id)) || p; cur.offs = { ...(cur.offs || {}), [ep.id]: anchors }; p = cur; await put('notes', cur); }, start: p.pos?.[ep.id] || 0, show: p.title, tr: ep.tr,
-      save: async (sec, ended) => { const cur = (await get('notes', p.id)) || p; cur.pos = { ...(cur.pos || {}), [ep.id]: ended ? 0 : Math.floor(sec) }; if (ended) cur.done = { ...(cur.done || {}), [ep.id]: 1 }; p = cur; await put('notes', cur); } });
+      save: async (sec, ended, heard = 0) => {
+        const cur = (await get('notes', p.id)) || p;
+        cur.pos = { ...(cur.pos || {}), [ep.id]: ended ? 0 : Math.floor(sec) }; if (ended) cur.done = { ...(cur.done || {}), [ep.id]: 1 };
+        const h = (cur.hist || {})[ep.id] || { title: ep.title, date: ep.date, first: Date.now(), sec: 0 };
+        cur.hist = { ...(cur.hist || {}), [ep.id]: { ...h, title: ep.title, last: Date.now(), sec: (h.sec || 0) + heard, done: !!(ended || h.done) } };
+        p = cur; await put('notes', cur);
+      } });
     window.scrollTo(0, 0);
   };
   draw();
@@ -115,13 +136,14 @@ function player(box, o) {
     ${o.tr ? '<button class="btn sm ghost" id="trl">字幕を読み込む</button>' : ''}
     <div id="cues" class="cues"></div><div id="cuea"></div></section>`;
   const au = $('#au', box);
-  let listened = 0, saveTick = 0; const t0 = Date.now();
+  let listened = 0, saveTick = 0, unsaved = 0; const t0 = Date.now();
   const flush = async (ended = false) => {
-    const n = listened; listened = 0;
-    if (o.save) o.save(au.currentTime || 0, ended);
+    const n = listened; listened = 0; const hs = unsaved; unsaved = 0;
+    if (o.save) o.save(au.currentTime || 0, ended, hs);
     if (n >= 30) { const ms = n * 1000; await put('sessions', { id: uid(), kind: 'listen', title: '🎧 ' + o.title, start: t0, end: Date.now(), ms, words: 0, wpm: null, comp: null, unknown: 0 }); }
   };
-  P = { audio: au, flush, h: setInterval(() => { if (!au.paused) { listened++; if (++saveTick % 30 === 0 && o.save) o.save(au.currentTime, false); } }, 1000) };
+  P = { audio: au, flush, h: setInterval(() => { if (!au.paused) { listened++; unsaved++; if (++saveTick % 15 === 0 && o.save) { const hs = unsaved; unsaved = 0; o.save(au.currentTime, false, hs); } } }, 1000) };
+  au.addEventListener('playing', () => { if (o.save) o.save(au.currentTime || 0, false, 0); }, { once: true });
   getMeta('listenRate', 1).then((r) => { au.playbackRate = r; $$('[data-r]', box).forEach((x) => x.classList.toggle('on', +x.dataset.r === r)); });
   au.addEventListener('loadedmetadata', () => { if (o.start && o.start < au.duration - 5) au.currentTime = o.start; }, { once: true });
   au.addEventListener('pause', () => flush());

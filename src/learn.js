@@ -83,11 +83,12 @@ export async function renderCourse(view, id) {
     };
   };
   const quizMode = () => runQuiz(body, shuffle(c.words).slice(0, 10).map((w) => ({ q: w[0], sub: w[2] ? `/${w[2]}/` : '', a: w[1], say: w[0] })),
-    c.words.map((w) => w[1]), async (it) => {
+    c.words.map((w) => w[1]), async (it, why) => {
       const w = c.words.find((x) => x[0] === it.q);
       if (!wm.get(w[0]) || wm.get(w[0]).status !== 'learning') {
-        await saveWord({ key: w[0], w: w[0], status: 'learning', cls: CLS_OF[id] || 'D', meaning: w[1], addedAt: Date.now(), contexts: [] });
+        await saveWord({ ...(wm.get(w[0]) || {}), key: w[0], w: w[0], status: 'learning', cls: CLS_OF[id] || 'D', meaning: w[1], addedAt: Date.now(), contexts: wm.get(w[0])?.contexts || [], note: why === 'amb' ? '4択で正解したが意味は浮かばなかった' : '4択で間違えた' });
         await addCard({ kind: 'en2ja', en: w[0], ja: w[1], ipa: w[2], wordKey: w[0], deck: 'c-' + id });
+        wm.set(w[0], { ...(wm.get(w[0]) || {}), status: 'learning' });
       }
     }, async (pct) => { const b = await getMeta('courseBest', {}); b[id] = Math.max(b[id] || 0, pct); await setMeta('courseBest', b); }, s);
   $$('input[name=m]').forEach((r) => (r.onchange = () => (r.value === 'sort' ? sortMode() : quizMode())));
@@ -95,28 +96,40 @@ export async function renderCourse(view, id) {
 }
 
 // generic 4-choice quiz. items: {q, sub, a, say}; pool: all answers for distractors
+// 勘・消去法での正解を「分かった」にしないため、選択肢を見る前に意味を思い浮かべたかを自己申告してもらう。
+// 思い浮かんだ＋正解＝分かった / 浮かばない＋正解＝あいまい（復習へ・得点に入れない） / 不正解・わからない＝間違い（復習へ）
 export function runQuiz(body, items, pool, onWrong, onDone, s) {
-  let k = 0, ok = 0;
+  let k = 0, ok = 0, amb = 0, ng = 0;
   const next = () => {
+    if (!body.isConnected) return;
     if (k >= items.length) {
       const pct = Math.round((ok / items.length) * 100); onDone && onDone(pct);
-      body.innerHTML = `<div class="pad empty"><p class="big">${ok} / ${items.length} 問正解（${pct}%）</p><p class="muted">間違えた問題は復習に追加しました。</p><button class="btn" id="again">もう一度</button></div>`;
-      $('#again', body).onclick = () => { k = 0; ok = 0; items = shuffle(items); next(); };
+      body.innerHTML = `<div class="pad empty"><p class="big">分かった ${ok} / ${items.length} 問（${pct}%）</p><p>あいまい ${amb} · 間違い ${ng}</p><p class="muted small">「分かった」は、選択肢を見る前に意味が浮かび、かつ正解した問題だけです。あいまい・間違いの問題は復習に追加しました。</p><button class="btn" id="again">もう一度</button></div>`;
+      $('#again', body).onclick = () => { k = 0; ok = 0; amb = 0; ng = 0; items = shuffle(items); next(); };
       return;
     }
-    if (!body.isConnected) return;
     const it = items[k];
     const opts = shuffle([it.a, ...shuffle(pool.filter((x) => x !== it.a)).slice(0, 3)]);
-    body.innerHTML = `<div class="card"><div class="ctag">${k + 1} / ${items.length}</div><p class="cen">${esc(it.q)}</p>${it.sub ? `<p class="ipa">${esc(it.sub)}</p>` : ''}${it.ex ? `<p class="csent muted">${esc(it.ex)}</p>` : ''}</div>
-      <div class="ctrl stack">${opts.map((o) => `<button class="btn ghost opt" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div>`;
+    const head = `<div class="card"><div class="ctag">${k + 1} / ${items.length}</div><p class="cen">${esc(it.q)}</p>${it.sub ? `<p class="ipa">${esc(it.sub)}</p>` : ''}${it.ex ? `<p class="csent muted">${esc(it.ex)}</p>` : ''}</div>`;
+    body.innerHTML = `${head}<p class="muted small pad">選択肢を見る前に、意味を頭の中で思い浮かべてください。</p>
+      <div class="ctrl"><button class="btn ghost" data-rc="0">浮かばない・自信なし</button><button class="btn" data-rc="1">意味が浮かんだ</button></div>`;
     if (it.say && s) speak(it.say, s.ttsRate);
-    $('.ctrl', body).onclick = async (e) => {
-      const b = e.target.closest('.opt'); if (!b || body.dataset.lock) return;
-      body.dataset.lock = 1;
-      const right = b.dataset.o === it.a;
-      $$('.opt', body).forEach((x) => { if (x.dataset.o === it.a) x.classList.add('right'); else if (x === b) x.classList.add('wrong'); });
-      if (right) ok++; else await onWrong(it);
-      setTimeout(() => { delete body.dataset.lock; k++; next(); }, right ? 600 : 1600);
+    $('.ctrl', body).onclick = (e) => {
+      const r = e.target.closest('[data-rc]'); if (!r) return;
+      const recalled = r.dataset.rc === '1';
+      body.innerHTML = `${head}<div class="ctrl stack">${opts.map((o) => `<button class="btn ghost opt" data-o="${esc(o)}">${esc(o)}</button>`).join('')}<button class="btn ghost opt" data-o="" data-dk="1">わからない</button></div><div id="qres" class="pad muted small"></div>`;
+      $('.ctrl', body).onclick = async (e2) => {
+        const b = e2.target.closest('.opt'); if (!b || body.dataset.lock) return;
+        body.dataset.lock = 1;
+        const right = b.dataset.o === it.a;
+        $$('.opt', body).forEach((x) => { if (x.dataset.o === it.a) x.classList.add('right'); else if (x === b) x.classList.add('wrong'); });
+        let msg, wait;
+        if (right && recalled) { ok++; msg = '分かった'; wait = 600; }
+        else if (right) { amb++; msg = '正解ですが、意味が浮かばなかったので「あいまい」として復習に入れます'; wait = 1800; await onWrong(it, 'amb'); }
+        else { ng++; msg = recalled ? '思い浮かべた意味が違っていました。復習に入れます' : '復習に入れます'; wait = 1600; await onWrong(it, 'ng'); }
+        const q = $('#qres', body); if (q) q.textContent = msg;
+        setTimeout(() => { delete body.dataset.lock; k++; next(); }, wait);
+      };
     };
   };
   next();

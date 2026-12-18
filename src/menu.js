@@ -8,6 +8,7 @@ export const GROUPS = [
     ['#library', '▤', '読む', '論文・ニュース・記事・字幕'],
     ['#listen', '🎧', '聞く', 'ポッドキャスト・音声'],
     ['#dict', '✎', '書き取り', '聞いて書く'],
+    ['#oneshot', '①', '1回聞き', '聞き直さずに分かるか'],
   ] },
   { name: '覚える', items: [
     ['#review', '↻', '復習', '今日のカード'],
@@ -36,7 +37,7 @@ export function menuGrid(groups = GROUPS) {
 // remember which practice screens were opened today (for the ✓ on the plan)
 export async function markVisit(h) {
   const base = h.replace(/-.*$/, '');
-  if (!['er', 'courses', 'grammar', 'gram', 'roots', 'idioms', 'dict', 'roleplay', 'rp', 'pron', 'write', 'measure', 'listen', 'pod', 'course', 'talk'].includes(base)) return;
+  if (!['er', 'courses', 'grammar', 'gram', 'roots', 'idioms', 'dict', 'oneshot', 'roleplay', 'rp', 'pron', 'write', 'measure', 'listen', 'pod', 'course', 'talk'].includes(base)) return;
   const v = await getMeta('visits', {}); v[base] = dayKey(); await setMeta('visits', v);
 }
 
@@ -44,6 +45,7 @@ const ROTATE = [
   ['#er', '救急の英語を5個、声に出す', '仕事で使う場面の練習'],
   ['#courses', '単語コースを20語仕分ける', '知らない語だけを復習に回す'],
   ['#dict', '書き取りを5文', '聞き取りの弱点を見つける'],
+  ['#oneshot', '1回聞きテストを8文', '実際の会話のように聞き直さずに分かるか'],
   ['#roleplay', '会話を1場面', '自分の役を声に出す'],
   ['#grammar', '文法を1単元', '解説を読んで5問'],
   ['#roots', '医学の語根クイズを10問', '辞書にない医学語を推測できるように'],

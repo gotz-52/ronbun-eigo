@@ -188,3 +188,6 @@ mark{background:#f2a54166;color:inherit;border-radius:3px;padding:0 2px}
 .help .hsec{margin:18px 0;scroll-margin-top:70px}.help .hsec h2{border-bottom:1px solid var(--line);padding-bottom:4px}
 .help li{margin:4px 0}.help details{margin:8px 0}.help code{font-size:13px;background:var(--line);padding:1px 4px;border-radius:4px}
 .help nav.chips a{text-decoration:none}
+
+.osw{cursor:pointer;border-radius:4px;padding:0 1px}.osw.miss{background:#b4432f;color:#fff}
+.tcue.oshide{filter:blur(6px);user-select:none}

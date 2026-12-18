@@ -181,8 +181,40 @@ function player(box, o) {
     if (!cues.length) { $('#cues', box).innerHTML = '<p class="muted small">字幕を読み取れませんでした</p>'; return; }
     $('#cues', box).innerHTML = cues.map((c) => `<p class="tcue" data-t="${c.start}">${esc(c.text)}</p>`).join('');
     cuesRef = cues;
-    $('#cues', box).insertAdjacentHTML('beforebegin', `<div class="row wrap small" id="offbar"><span id="offv"></span><button class="chip" data-off="-2">−2秒</button><button class="chip" data-off="2">+2秒</button><button class="chip" id="align">行をタップして合わせる</button><button class="chip" id="offreset">リセット</button></div><p class="muted small" id="dainote" hidden></p>`);
+    $('#cues', box).insertAdjacentHTML('beforebegin', `<div class="row wrap small" id="offbar"><span id="offv"></span><button class="chip" data-off="-2">−2秒</button><button class="chip" data-off="2">+2秒</button><button class="chip" id="align">行をタップして合わせる</button><button class="chip" id="offreset">リセット</button><button class="chip" id="osmode">1回聞きチェック</button></div><p class="muted small" id="dainote" hidden></p><div id="ospanel"></div>`);
     offUi();
+    // 1回聞きチェック: hide the transcript, stop every 30 s, rate how much was understood on one listen, then reveal that part
+    let osOn = false, segStart = 0, segEnd = 0, replayTo = 0, osRec = null;
+    const SEG = 30;
+    const els0 = () => $$('#cues .tcue', box);
+    const hideAll = (on) => els0().forEach((x) => x.classList.toggle('oshide', on));
+    $('#osmode', box).onclick = (e) => {
+      osOn = !osOn; e.target.classList.toggle('on', osOn); hideAll(osOn); $('#ospanel', box).innerHTML = '';
+      segStart = au.currentTime; replayTo = 0;
+      if (osOn) toast('字幕を隠しました。30秒ごとに止まるので、1回でどのくらい分かったかを答えてください', 4000);
+    };
+    au.addEventListener('seeked', () => { if (osOn && !replayTo) segStart = au.currentTime; });
+    au.addEventListener('timeupdate', () => {
+      if (!osOn || au.paused) return;
+      if (replayTo) { if (au.currentTime >= replayTo) { replayTo = 0; au.pause(); } return; }
+      if (au.currentTime - segStart < SEG) return;
+      au.pause(); segEnd = au.currentTime;
+      const pn = $('#ospanel', box);
+      pn.innerHTML = `<div class="note"><p><b>今の30秒、1回でどのくらい分かりましたか？</b></p><div class="grid3"><button class="btn r1" data-os="0">ほとんど</button><button class="btn r2" data-os="50">一部</button><button class="btn r4" data-os="100">ほぼ分かった</button></div></div>`;
+      pn.onclick = async (ev) => {
+        const b = ev.target.closest('[data-os]');
+        if (b) {
+          const v = +b.dataset.os;
+          if (!osRec) osRec = { id: uid(), type: 'oneshot', src: 'pod', title: o.title, show: o.show || '', at: Date.now(), n: 0, sum: 0 };
+          osRec.n++; osRec.sum += v; osRec.first = Math.round(osRec.sum / osRec.n); osRec.at = Date.now();
+          await put('notes', osRec);
+          cuesRef.forEach((c, i) => { const t = c.start + offAt(c.start); if (t >= segStart - 1 && t < segEnd + 0.5) els0()[i]?.classList.remove('oshide'); });
+          pn.innerHTML = `<div class="note small">字幕を出しました（1回目 ${v}%・この回の平均 ${osRec.first}%）。<div class="row wrap" style="margin-top:6px"><button class="btn sm ghost" id="osrep">もう一度聞く（30秒戻る）</button><button class="btn sm" id="osnext">続きを聞く</button></div></div>`;
+        }
+        if (ev.target.id === 'osrep') { replayTo = segEnd; au.currentTime = segStart; au.play().catch(() => {}); }
+        if (ev.target.id === 'osnext') { pn.innerHTML = ''; replayTo = 0; if (au.currentTime < segEnd) au.currentTime = segEnd; segStart = segEnd; au.play().catch(() => {}); }
+      };
+    });
     const chk = () => {
       const last = cues[cues.length - 1].end; const extra = au.duration - last;
       if (!(au.duration && extra > 25)) return;

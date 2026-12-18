@@ -113,6 +113,11 @@ export async function buildReport(days, memo = '') {
   const notes = await all('notes');
   const wr = notes.filter((n) => n.type === 'writing' && inP(n.createdAt));
   if (wr.length) { L.push(`- 英作文 ${wr.length}本（添削済み ${wr.filter((n) => n.corrected).length}本、直された文 ${wr.reduce((n, x) => n + (x.fixes || 0), 0)}）`); for (const w of wr.filter((n) => n.corrected).slice(-2)) L.push(`  - 例：${w.text.slice(0, 100)} → ${w.corrected.slice(0, 100)}`); }
+  const os = notes.filter((n) => n.type === 'oneshot' && inP(n.at));
+  const osT = os.filter((n) => n.src === 'tts'), osP = os.filter((n) => n.src === 'pod');
+  const oa = (a, k) => Math.round(a.reduce((x, n) => x + n[k], 0) / a.length);
+  if (osT.length) L.push(`- 1回聞きテスト ${osT.length}回（読み上げ・${[...new Set(osT.map((n) => n.rate + '倍'))].join('/')}）：1回目で分かった ${oa(osT, 'first')}% → 聞き直し後 ${oa(osT, 'after')}%（差 ${oa(osT, 'after') - oa(osT, 'first')}ポイント）${osT.flatMap((n) => n.missed || []).length ? `、聞き取れなかった語の例：${[...new Set(osT.flatMap((n) => n.missed || []))].slice(0, 12).join(', ')}` : ''}`);
+  if (osP.length) L.push(`- ポッドキャストの1回聞き ${osP.reduce((x, n) => x + n.n, 0)}区間（30秒ごと）：1回目で分かった ${oa(osP, 'first')}%`);
   const vt = notes.filter((n) => n.type === 'vtest').sort((a, b) => a.at - b.at);
   if (vt.length) { const a = vt.at(-1), b0 = vt.at(-2); L.push(`- 語彙サイズ測定（${dayKey(a.at)}）：${a.bands.map((x, i) => `${x.name} 意味${x.pct}%${x.use != null ? `・使える${x.use}%` : ''}${b0 ? `(前回${b0.bands[i]?.pct ?? '–'}%)` : ''}`).join('、')}、誤反応 ${a.fa}/${a.nPseudo}${a.overclaim != null ? `、知っているつもりで違った ${a.overclaim}語` : ''}`); }
   L.push('');

@@ -10,7 +10,7 @@ import { renderReader, leaveReader } from './reader.js';
 import { renderReview, leaveReview } from './review.js';
 import { renderTalk, leaveTalk } from './talk.js';
 import { renderStats, activity, streak } from './stats.js';
-import { clientId, signIn, signedIn, sync } from './sync.js';
+import { clientId, saveClientId, storageCheck, lsLog, signIn, signedIn, sync } from './sync.js';
 import { menuGrid, buildPlan, markVisit } from './menu.js';
 import { renderHelp } from './help.js';
 import { renderLearn, renderCourses, renderCourse, renderGrammar, renderGram, renderIdioms, renderPack, renderEr, renderDictation } from './learn.js';
@@ -18,6 +18,7 @@ import { renderRoleplay, renderRp, renderPron, stopListening } from './speak.js'
 import { CATS, fetchArticle, fileToDoc } from './importers.js';
 import { renderWrite, renderWriteOne } from './write.js';
 import { renderMeasure } from './measure.js';
+import { renderOneShot } from './oneshot.js';
 import { renderListen, renderPod, leaveListen } from './listen.js';
 import { $, $$, toast, setTitle, closeSheet, closeModal, confirmBox, download, fmtMin, fmtDate, fmtClock } from './ui.js';
 
@@ -217,8 +218,10 @@ async function settingsView() {
     <h2>同期（Googleドライブ）</h2>
     <p class="muted">スマホとPCで同じデータを使えます。自分のGoogleドライブの、このアプリ専用の非公開領域に保存します。論文PDFと録音は同期しません。前回の同期：${lastSync ? fmtDate(lastSync) + ' ' + new Date(lastSync).toTimeString().slice(0, 5) : 'なし'}</p>
     <label class="fld">GoogleのクライアントID<input id="gcid" value="${esc(cid)}" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off"></label>
-    <label class="chk"><input type="checkbox" id="asy" ${s.autoSync !== false ? 'checked' : ''}> 自動で同期する（前回から3時間以上たっていたら、起動後の最初のタップでログインし直して同期。ログイン画面が一瞬出ることがあります。開いている間は10分ごと・閉じるときにも同期）</label>
+    <label class="chk"><input type="checkbox" id="asy" ${s.autoSync !== false ? 'checked' : ''}> 自動で同期する（Googleのログインは約1時間で切れます。切れていたら次のタップでログインし直して同期します。ログイン画面が一瞬出ることがあります。開いている間は10分ごと・閉じるときにも同期）</label>
     <button class="btn" id="syncs">今すぐ同期する</button>
+    ${cid ? `<button class="btn ghost" id="cidlink">クライアントIDの復元用リンクをコピー</button><p class="muted small">IDが消えたときは、このリンクを開くだけで入れ直せます。IDは「#」の後ろに入るので、リンクを開いてもGitHubのサーバーには送られません。リンクは自分だけが見られる所に保存してください。</p>` : ''}
+    ${(() => { const r = lsLog('eigo.cidRestored'), w = lsLog('eigo.idbLost'); return r.length || w.length ? `<p class="muted small">この端末の記録：クライアントIDを自動で戻した ${r.length}回${r.length ? `（最終 ${fmtDate(r.at(-1))}）` : ''}・ブラウザ内のデータベースが消えていた ${w.length}回${w.length ? `（最終 ${fmtDate(w.at(-1))}）` : ''}</p>` : ''; })()}
   </section>
   <section class="pad stack">
     <h2>バックアップ</h2>
@@ -234,8 +237,13 @@ async function settingsView() {
     <p class="muted small">録音はバックアップに含まれません。辞書データ：EJDict（パブリックドメイン）、WordNet 3.1（Princeton）、MeSH 2026（NLM）。<a href="DATA-LICENSES.txt" target="_blank" rel="noopener">データの出典とライセンス</a></p>
   </section>`;
   const save = async () => setMeta('settings', { newPerDay: +$('#npd').value, retention: +$('#ret').value, ttsRate: +$('#tts').value, hlNew: $('#hln').checked, autoKnown: $('#ak').checked, autoSync: $('#asy').checked });
-  $('#gcid').onchange = async (e) => { await setMeta('gClientId', e.target.value.trim()); toast('クライアントIDを保存しました'); };
-  $('#syncs').onclick = async () => { await setMeta('gClientId', $('#gcid').value.trim()); await doSync(true); };
+  $('#gcid').onchange = async (e) => { await saveClientId(e.target.value); toast('クライアントIDを保存しました'); };
+  $('#syncs').onclick = async () => { await saveClientId($('#gcid').value); await doSync(true); };
+  $('#cidlink') && ($('#cidlink').onclick = async () => {
+    const url = location.href.split('#')[0] + '#cid=' + encodeURIComponent(await clientId());
+    try { await navigator.clipboard.writeText(url); toast('復元用リンクをコピーしました。自分だけが見られる所（Googleキープ等）に保存してください', 5000); }
+    catch { prompt('このリンクをコピーして保存してください', url); }
+  });
   $$('#view input, #view select').forEach((el) => !['imp', 'wpdf', 'gcid', 'pcat'].includes(el.id) && (el.onchange = () => save().then(() => toast('保存しました'))));
   $('#seed2').onclick = seedBasic; $('#pack2').onclick = addPack;
   $('#exp').onclick = async () => {
@@ -283,14 +291,14 @@ async function doSync(interactive, auto = false) {
   } catch (err) { if (interactive || auto) toast(auto ? `自動同期できませんでした：${err.message || err}` : err.message || String(err), 5000); console.warn(err); }
   finally { syncing = false; }
 }
-// Google's sign-in lasts about an hour. The first tap after opening the app signs in again
-// (a popup may flash; it needs a tap because browsers block popups otherwise) when the last sync is old.
-let tapSynced = false;
+// Google's sign-in lasts about an hour (kept across reloads). When it has run out, the next tap signs in again
+// (a popup may flash; it needs a tap because browsers block popups otherwise). At most once every 30 minutes.
+let tapTry = 0;
 document.addEventListener('pointerdown', async () => {
-  if (tapSynced) return; tapSynced = true;
-  if (!navigator.onLine || signedIn()) return;
+  if (Date.now() - tapTry < 30 * 60000 || !navigator.onLine || signedIn()) return;
+  tapTry = Date.now();
   const [cid, s, last] = await Promise.all([clientId(), settings(), getMeta('lastSync', 0)]);
-  if (!cid || s.autoSync === false || Date.now() - last < 3 * 3600000) return;
+  if (!cid || s.autoSync === false || Date.now() - last < 30 * 60000) return;
   doSync(false, true);
 }, { capture: true });
 setInterval(() => { if (signedIn() && !document.hidden && navigator.onLine) doSync(false); }, 10 * 60000);
@@ -301,7 +309,7 @@ async function route() {
   closeSheet(); closeModal();
   if (leave) { leave(); leave = null; }
   const h = location.hash.slice(1) || 'home';
-  const LEARN = ['learn', 'talk', 'words', 'courses', 'grammar', 'idioms', 'roots', 'er', 'dict', 'roleplay', 'pron', 'write', 'measure', 'listen'];
+  const LEARN = ['learn', 'talk', 'words', 'courses', 'grammar', 'idioms', 'roots', 'er', 'dict', 'oneshot', 'roleplay', 'pron', 'write', 'measure', 'listen'];
   const tab = h.startsWith('read-') ? 'library' : h === 'quick' ? 'review' : h === 'settings' || h.startsWith('help') ? 'home' : LEARN.includes(h) || /^(course|gram|rp|write|pod)-/.test(h) ? 'learn' : h;
   $$('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.t === tab));
   document.body.classList.toggle('reading', h.startsWith('read-'));
@@ -324,6 +332,7 @@ async function route() {
     else if (h === 'roots') await renderPack(view, 'roots');
     else if (h === 'er') { await renderEr(view); leave = stopListening; }
     else if (h === 'dict') await renderDictation(view);
+    else if (h === 'oneshot') await renderOneShot(view);
     else if (h === 'write') await renderWrite(view);
     else if (h.startsWith('write-')) { await renderWriteOne(view, h.slice(6)); leave = stopListening; }
     else if (h === 'measure') await renderMeasure(view);
@@ -345,6 +354,13 @@ window.addEventListener('hashchange', route);
 $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeSheet(); closeModal(); } });
 document.addEventListener('click', (e) => { const s = $('#sheet'); if (!s.hidden && !s.contains(e.target) && !e.target.closest('.w')) closeSheet(); }, true);
+// a recovery link (#cid=...) puts the client ID back; the part after # never leaves the device
+if (location.hash.startsWith('#cid=')) {
+  const v = decodeURIComponent(location.hash.slice(5));
+  history.replaceState(null, '', location.pathname + location.search + '#settings');
+  saveClientId(v).then(() => { toast('クライアントIDを入れ直しました。「今すぐ同期する」でデータを戻せます', 5000); route(); });
+}
+storageCheck();
 takeShare();
 // offline indicator
 const netUi = () => { $('#net').hidden = navigator.onLine; document.body.classList.toggle('offline', !navigator.onLine); };

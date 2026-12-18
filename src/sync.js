@@ -6,7 +6,26 @@ const FILE = 'eigo-sync.json';
 const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 let token = null, tokenExp = 0, gisP = null;
 
-export async function clientId() { return getMeta('gClientId', ''); }
+// The client ID is kept in two places (IndexedDB and localStorage). If the browser drops one of them,
+// it is put back from the other and the event is counted, so we can tell what was lost.
+const LS = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { return null; } };
+export function lsLog(k) { try { return JSON.parse(LS(k) || '[]'); } catch { return []; } }
+const lsPush = (k) => { const a = lsLog(k); a.push(Date.now()); LS(k, JSON.stringify(a.slice(-20))); };
+export async function clientId() {
+  const v = await getMeta('gClientId', ''); const l = LS('eigo.cid') || '';
+  if (!v && l) { await setMeta('gClientId', l); lsPush('eigo.cidRestored'); return l; }
+  if (v && v !== l) LS('eigo.cid', v);
+  return v;
+}
+export async function saveClientId(v) { v = (v || '').trim(); await setMeta('gClientId', v); LS('eigo.cid', v || null); }
+// detect whether the browser cleared IndexedDB while localStorage survived (or everything was cleared)
+export async function storageCheck() {
+  const m = await getMeta('mark', 0); const l = +(LS('eigo.mark') || 0);
+  if (!m && l) lsPush('eigo.idbLost');
+  if (!m || !l) { const t = m || l || Date.now(); await setMeta('mark', t); LS('eigo.mark', String(t)); }
+}
+// Google's access token lasts about an hour. Keep it across reloads (Android often closes the app in the background).
+try { const t = JSON.parse(LS('eigo.gtok') || 'null'); if (t && t.e > Date.now() + 60000) { token = t.t; tokenExp = t.e; } } catch {}
 export const signedIn = () => token && Date.now() < tokenExp - 60000;
 
 function loadGis() {
@@ -25,7 +44,7 @@ export async function signIn() {
   return new Promise((res, rej) => {
     const tc = google.accounts.oauth2.initTokenClient({
       client_id: cid, scope: SCOPE, prompt: '',
-      callback: (r) => { if (r.error) return rej(new Error(r.error_description || r.error)); token = r.access_token; tokenExp = Date.now() + (r.expires_in || 3600) * 1000; res(); },
+      callback: (r) => { if (r.error) return rej(new Error(r.error_description || r.error)); token = r.access_token; tokenExp = Date.now() + (r.expires_in || 3600) * 1000; LS('eigo.gtok', JSON.stringify({ t: token, e: tokenExp })); res(); },
       error_callback: (e) => rej(new Error(e.message || 'ログインが中断されました')),
     });
     tc.requestAccessToken();
@@ -33,7 +52,7 @@ export async function signIn() {
 }
 async function api(url, opt = {}) {
   const r = await fetch(url, { ...opt, headers: { Authorization: `Bearer ${token}`, ...(opt.headers || {}) } });
-  if (r.status === 401) { token = null; throw new Error('Googleのログインが切れました。もう一度「同期する」を押してください'); }
+  if (r.status === 401) { token = null; LS('eigo.gtok', null); throw new Error('Googleのログインが切れました。もう一度「同期する」を押してください'); }
   if (!r.ok) throw new Error(`Googleドライブとの通信に失敗しました（${r.status}）`);
   return r;
 }
